@@ -1,0 +1,862 @@
+"""Kaggle batch entry point for the TaleForge full-auto production smoke.
+
+The repository is attached as a private Kaggle dataset containing
+``taleforge-code.zip``. The job unpacks it, installs the print/EPUB system
+tools, and runs the same deterministic full-book production command used by CI.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+WORK = Path("/kaggle/working")
+JOB_STARTED = time.time()
+INPUT = Path("/kaggle/input")
+REPO = WORK / "repo"
+OUTPUT = WORK / "output"
+REPORT = WORK / "job_report.json"
+JOB_CONFIG = None  # the runner replaces this literal with the per-run config
+
+
+def log(message: str) -> None:
+    print(f"[taleforge-kaggle] {message}", flush=True)
+
+
+def run(
+    command: list[str],
+    cwd: Path | None = None,
+    check: bool = True,
+    env: dict | None = None,
+) -> int:
+    log("$ " + " ".join(str(part) for part in command))
+    result = subprocess.run(
+        command,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        check=False,
+    )
+    if check and result.returncode != 0:
+        raise RuntimeError(f"command failed ({result.returncode}): {' '.join(command)}")
+    return result.returncode
+
+
+def load_job_config() -> None:
+    """Read the runner-provided config; Kaggle does not inherit workflow env."""
+    payload = JOB_CONFIG
+    if not isinstance(payload, dict):
+        path = Path(__file__).with_name("job_config.json")
+        if not path.exists():
+            return
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+    if isinstance(payload, dict):
+        if "demo" in payload:
+            os.environ.setdefault("TALEFORGE_KAGGLE_DEMO", "1" if payload["demo"] else "0")
+        if "story_only" in payload:
+            os.environ.setdefault("TALEFORGE_STORY_ONLY", "1" if payload["story_only"] else "0")
+        if "scene_probe" in payload:
+            os.environ.setdefault("TALEFORGE_SCENE_PROBE", "1" if payload["scene_probe"] else "0")
+        if payload.get("exclude_niches"):
+            os.environ.setdefault(
+                "TALEFORGE_EXCLUDE_NICHES",
+                ",".join(str(item) for item in payload["exclude_niches"] if str(item).strip()),
+            )
+        if payload.get("hf_references_repo"):
+            os.environ.setdefault("HF_REFERENCES_REPO", str(payload["hf_references_repo"]))
+        if payload.get("hf_repo_id"):
+            os.environ.setdefault("HF_REPO_ID", str(payload["hf_repo_id"]))
+        if payload.get("hf_writer_data_repo"):
+            os.environ.setdefault("HF_WRITER_DATA_REPO", str(payload["hf_writer_data_repo"]))
+
+
+def load_attached_secrets() -> None:
+    """Optional private dataset support; never prints values."""
+    for secrets_file in sorted(INPUT.glob("*/secrets.json")):
+        try:
+            payload = json.loads(secrets_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        for key, value in payload.items():
+            if isinstance(key, str) and isinstance(value, str):
+                os.environ.setdefault(key, value)
+        log(f"loaded optional secrets from {secrets_file.parent.name}")
+
+
+def _find_code_root() -> Path | None:
+    for app in sorted(INPUT.rglob("app")):
+        if app.is_dir() and (app.parent / "scripts").is_dir():
+            return app.parent
+    return None
+
+
+def unpack_code() -> None:
+    candidates = sorted(INPUT.glob("*/taleforge-code.zip"))
+    if not candidates:
+        candidates = sorted(INPUT.glob("*/*.zip"))
+    if candidates:
+        REPO.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(candidates[0]) as archive:
+            archive.extractall(REPO)
+        log(f"unpacked {candidates[0].name} into {REPO}")
+        return
+    source = _find_code_root()
+    if source is None:
+        raise FileNotFoundError(
+            "taleforge-code.zip or an unzipped code dataset was not attached to this kernel"
+        )
+    REPO.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, REPO, dirs_exist_ok=True)
+    log(f"copied {source} into {REPO}")
+
+
+def install_system_tools() -> None:
+    env = os.environ.copy()
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    subprocess.run(
+        ["apt-get", "update"],
+        env=env,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        [
+            "apt-get", "install", "-y", "--no-install-recommends",
+            "ghostscript", "poppler-utils", "qpdf", "default-jre-headless",
+        ],
+        env=env,
+        check=False,
+    )
+
+
+def install_ml_dependencies() -> None:
+    run(
+        [
+            sys.executable, "-m", "pip", "install", "-q",
+            "diffusers>=0.31", "transformers>=4.44", "accelerate>=0.34",
+            "safetensors", "peft", "huggingface_hub>=0.26,<1",
+            "spandrel>=0.4,<0.5", "einops", "language_tool_python>=2.9",
+        ],
+        cwd=REPO,
+    )
+
+
+def _base_env() -> dict:
+    env = os.environ.copy()
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    env.setdefault("HF_HOME", "/kaggle/temp/hf_cache")
+    env["PYTHONPATH"] = str(REPO)
+    return env
+
+
+def _start_ollama(model: str = "gemma4:31b-it-q4_K_M", gpu_visible: str = "0"):
+    from app.services.ollama_runtime_service import (
+        OllamaServer,
+        discover_shelf,
+        prepare_model_tree,
+    )
+
+    shelf = discover_shelf(INPUT, os.getenv("TALEFORGE_OLLAMA_SHELF", "").strip() or None, model=model)
+    tree = prepare_model_tree(
+        shelf, Path(os.getenv("OLLAMA_MODELS", "/kaggle/temp/ollama_models"))
+    )
+    server = OllamaServer(
+        binary=tree.binary,
+        models_dir=tree.models_dir,
+        model=model,
+        gpu_visible=gpu_visible,
+        log_path=WORK / "ollama.log",
+    )
+    server.start()
+    server.require_model()
+    return server, tree
+
+
+def _activate_llm(server) -> dict:
+    from app.services.ollama_runtime_service import ollama_environment
+
+    llm_env = ollama_environment(server)
+    for key in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_TEMPERATURE",
+                "LLM_TOP_P", "LLM_TOP_K", "LLM_NUM_CTX", "LLM_TIMEOUT", "LLM_THINK",
+                "CUDA_VISIBLE_DEVICES"):
+        if key in llm_env:
+            os.environ[key] = llm_env[key]
+    return llm_env
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _record_rejected_story(out: Path, timings: dict) -> None:
+    """Keep a rejected manuscript in production memory so the next draft learns."""
+    from app.services.production_lessons_service import ProductionLessonsService
+
+    rejected = out / "rejected_manuscript.json"
+    if not rejected.exists():
+        return
+    try:
+        payload = json.loads(rejected.read_text(encoding="utf-8"))
+        store = ProductionLessonsService(path=REPO / "production_lessons.json")
+        store.record(
+            ProductionLessonsService.entry_from_reports(
+                payload,
+                {"status": "rejected", "publication_ready": False},
+                {"timings": timings, "seconds": round(time.time() - JOB_STARTED, 1)},
+            )
+        )
+        store.upload()
+        log("recorded rejected manuscript in production lessons")
+    except Exception as exc:  # noqa: BLE001 - lessons must not mask the writer failure
+        log(f"rejected lessons warning: {type(exc).__name__}: {exc}")
+
+
+def _prepare_story(out: Path, timings: dict) -> Path:
+    """Market evidence -> opportunity -> brand-new idea -> manuscript."""
+    sys.path.insert(0, str(REPO))
+    from app.services.diversity_registry_service import DiversityRegistryService
+    from app.services.idea_service import IdeaService
+    from app.services.llm_client import get_llm
+    from app.services.market_data_service import MarketDataService
+    from app.services.market_opportunity_service import MarketOpportunityService
+    from app.services.market_research_service import MarketResearchService
+    from app.services.output_history_service import OutputHistoryService
+    from app.services.production_lessons_service import ProductionLessonsService
+
+    market_dir = REPO / "data" / "market"
+    market_started = time.perf_counter()
+    try:
+        synced = MarketDataService(str(market_dir)).sync(provider="auto")
+        log(f"market data: {synced.rows} parsed titles from {synced.provider}")
+    except Exception as exc:  # noqa: BLE001 - public catalogues can be unavailable
+        log(f"market sync warning: {type(exc).__name__}: {exc}")
+    timings["market_s"] = round(time.perf_counter() - market_started, 2)
+
+    market = MarketResearchService(str(market_dir))
+    history = OutputHistoryService().snapshot()
+    registry = DiversityRegistryService().load(history=history)
+    recent_niches = registry.recent_niches(2)
+    requested_exclusions = [
+        item.strip()
+        for item in os.getenv("TALEFORGE_EXCLUDE_NICHES", "").split(",")
+        if item.strip()
+    ]
+    excluded_niches = list(dict.fromkeys(recent_niches + requested_exclusions))
+    opportunity = MarketOpportunityService().build(
+        market,
+        history,
+        age_min=3,
+        age_max=5,
+        excluded_tropes=excluded_niches,
+    )
+    opportunity.write(out / "market_opportunity.json")
+
+    lessons = ProductionLessonsService(path=REPO / "production_lessons.json").summary()
+    idea_started = time.perf_counter()
+    llm = get_llm()
+    llm.require_writer_model()
+    idea = IdeaService().generate_with_llm(
+        llm,
+        opportunity.to_dict(),
+        existing_titles=registry.titles,
+        existing_characters=registry.characters,
+        age_min=3,
+        age_max=5,
+        forbidden_niches=excluded_niches,
+        forbidden_refrains=registry.refrains,
+        lessons=lessons,
+    )
+    timings["idea_s"] = round(time.perf_counter() - idea_started, 2)
+    _write_json(out / "idea.json", idea)
+    log(f"new idea: {idea.get('title')}")
+
+    manuscript = out / "manuscript.json"
+    story_env = _base_env()
+    story_env["APP_ENV"] = "production"
+    story_env["STRICT_PRODUCTION"] = "1"
+    write_started = time.perf_counter()
+    try:
+        run(
+            [
+                sys.executable, "scripts/write_book.py",
+                "--idea-json", str(out / "idea.json"),
+                "--max-spreads", "13",
+                "--total-pages", "32",
+                "--market-dir", str(market_dir),
+                "--out", str(manuscript),
+            ],
+            cwd=REPO,
+            env=story_env,
+        )
+    except Exception:
+        timings["write_s"] = round(time.perf_counter() - write_started, 2)
+        _record_rejected_story(out, timings)
+        raise
+    timings["write_s"] = round(time.perf_counter() - write_started, 2)
+    try:
+        written = json.loads(manuscript.read_text(encoding="utf-8"))
+        registry.record(idea, written.get("brief") or {}, niches=opportunity.tropes)
+        log(f"diversity registry recorded: {idea.get('title')}")
+    except Exception as exc:  # noqa: BLE001 - registry write must not hide a valid book
+        log(f"diversity registry warning: {type(exc).__name__}: {exc}")
+    return manuscript
+
+
+def _publication_env() -> dict:
+    env = _base_env()
+    env.setdefault("APP_ENV", "production")
+    env.setdefault("STRICT_PRODUCTION", "1")
+    env.setdefault("IMAGE_PROVIDER", "diffusers")
+    env.setdefault("IMAGE_MODEL", "stabilityai/stable-diffusion-xl-base-1.0")
+    env.setdefault("IMAGE_IP_ADAPTER", "h94/IP-Adapter")
+    env.setdefault("IMAGE_IP_ADAPTER_WEIGHTS", "ip-adapter-plus_sdxl_vit-h.safetensors")
+    env.setdefault("IMAGE_IP_ADAPTER_SCALE", "0.75")
+    env.setdefault("IMAGE_CONTROLNET", "diffusers/controlnet-canny-sdxl-1.0")
+    env.setdefault("IMAGE_CONTROLNET_TYPE", "canny")
+    env.setdefault("IMAGE_CONTROLNET_WEIGHT", "0.55")
+    env.setdefault("IMAGE_VISUAL_REVIEW", "1")
+    env.setdefault("IMAGE_DEVICE", "cuda")
+    env.setdefault("IMAGE_DTYPE", "float16")
+    env.setdefault("IMAGE_MAX_SIDE", "1024")
+    env.setdefault("IMAGE_OFFLOAD", "sequential")
+    env.setdefault("IMAGE_REQUIRE_GPU", "1")
+    env.setdefault("IMAGE_SUPERRES", "1")
+    env.setdefault("IMAGE_SUPERRES_MODEL", "anime")
+    env.setdefault("IMAGE_SUPERRES_TILE", "512")
+    env.setdefault("IMAGE_SUPERRES_OVERLAP", "64")
+    return env
+
+
+def _reference_pack_status(out: Path) -> tuple[bool, str]:
+    """Return approval state and a short reason without running more work."""
+    manifest = out / "references" / "reference_manifest.json"
+    if not manifest.exists():
+        return False, "reference manifest is missing"
+    try:
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, f"reference manifest is unreadable: {exc}"
+    if payload.get("approved"):
+        return True, "reference pack approved"
+    approval = payload.get("approval") or {}
+    checks = approval.get("checks") or {
+        name: ok for name, ok in approval.items() if isinstance(ok, bool)
+    }
+    failed = ", ".join(name for name, ok in checks.items() if not ok) or "approval checks failed"
+    return False, f"reference pack is not approved ({failed})"
+
+
+def _run_visual_review(out: Path) -> dict:
+    run(
+        [
+            sys.executable, "scripts/visual_review.py",
+            "--book", str(out / "manuscript.json"),
+            "--art-dir", str(out / "art"),
+            "--scene-manifest", str(out / "scene_prompts.json"),
+            "--out", str(out / "visual_review.json"),
+            "--report", str(out / "release_report.json"),
+        ],
+        cwd=REPO,
+        env=_base_env(),
+        check=False,
+    )
+    path = out / "visual_review.json"
+    if not path.exists():
+        return {"passed": False, "failures": [{"page": 0, "defects": ["visual review did not run"]}]}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"passed": False, "failures": [{"page": 0, "defects": ["unreadable visual review"]}]}
+
+
+def _regenerate_failed_pages(out: Path, review: dict) -> None:
+    failures = [int(item.get("page", 0)) for item in review.get("failures") or [] if item.get("page")]
+    if not failures:
+        return
+    from app.services.scene_quality_service import SceneQualityService
+
+    manifest = out / "references" / "reference_manifest.json"
+    scene_manifest = {}
+    scene_path = out / "scene_prompts.json"
+    if scene_path.exists():
+        try:
+            scene_manifest = json.loads(scene_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            scene_manifest = {}
+    book = {}
+    if (out / "manuscript.json").exists():
+        try:
+            book = json.loads((out / "manuscript.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            book = {}
+    repair_plan = SceneQualityService().repair_plan(review, scene_manifest, book)
+    repair_path = SceneQualityService.write(repair_plan, out / "repair_plan.json")
+    log(f"directed repair plan: {sorted(repair_plan)} -> {repair_path}")
+    command = [
+        sys.executable, "scripts/generate_scenes.py",
+        "--book", str(out / "manuscript.json"),
+        "--generate",
+        "--art-dir", str(out / "art"),
+        "--out", str(out / "scene_prompts.json"),
+        "--reference-manifest", str(manifest),
+        "--repair-plan", str(repair_path),
+        "--max-spreads", "13",
+    ]
+    limit = max(1, int(os.getenv("VISUAL_REGEN_LIMIT", "24") or 24))
+    selected = failures[:limit]
+    for page in selected:
+        command.extend(["--only-page", str(page)])
+    log(f"regenerating flagged pages: {selected}")
+    run(command, cwd=REPO, env=_publication_env(), check=False)
+
+
+def _rebuild_pack(out: Path, manuscript: Path) -> int:
+    """Re-run prepress/EPUB with regenerated art; the visual gate is updated afterwards."""
+    command = [
+        sys.executable, "scripts/produce_full_book.py",
+        "--manuscript", str(manuscript),
+        "--art-dir", str(out / "art"),
+        "--references-dir", str(out / "references"),
+        "--visual-review", str(out / "visual_review.json"),
+        "--engine", "sdxl",
+        "--max-spreads", "13",
+        "--skip-editions",
+        "--skip-proofreading",
+        "--editions-report", str(out / "editions_report.json"),
+        "--out", str(out),
+    ]
+    return run(command, cwd=REPO, env=_publication_env(), check=False)
+
+
+def _prepare_text(out: Path, timings: dict) -> int:
+    """Proofread and build every language edition while Ollama is still loaded."""
+    started = time.perf_counter()
+    code = run(
+        [
+            sys.executable, "scripts/prepare_book.py",
+            "--manuscript", str(out / "manuscript.json"),
+            "--out", str(out),
+            "--art-dir", str(out / "art"),
+            "--max-spreads", "13",
+        ],
+        cwd=REPO,
+        env=_base_env(),
+        check=False,
+    )
+    timings["text_s"] = round(time.perf_counter() - started, 2)
+    return code
+
+
+def _run_scene_probe(out: Path, plan, timings: dict) -> tuple[int, dict]:
+    """Generate references plus three contrasting scenes, then review with Gemma."""
+    from app.services.ollama_runtime_service import cleanup_cuda
+
+    env = _publication_env()
+    env["CUDA_VISIBLE_DEVICES"] = plan.art_visible or "0"
+    ref_code = run(
+        [
+            sys.executable, "scripts/generate_references.py",
+            "--book", str(out / "manuscript.json"),
+            "--out", str(out / "references"),
+            "--seed", "7000",
+            "--max-retries", "2",
+            "--approve",
+        ],
+        cwd=REPO,
+        env=env,
+        check=False,
+    )
+    if ref_code != 0:
+        _write_failure_report(out, "probe_references", "probe reference generation failed", timings)
+        return 1, {"status": "FAIL", "publication_ready": False,
+                   "stage": "probe_references", "timings": timings}
+    generate_code = run(
+        [
+            sys.executable, "scripts/scene_probe.py",
+            "--book", str(out / "manuscript.json"),
+            "--art-dir", str(out / "art"),
+            "--reference-manifest", str(out / "references" / "reference_manifest.json"),
+            "--pages", "1,2,8",
+            "--out", str(out / "scene_probe_report.json"),
+            "--generate-only",
+        ],
+        cwd=REPO,
+        env=env,
+        check=False,
+    )
+    if generate_code != 0:
+        _write_failure_report(out, "probe_scenes", "probe scene generation failed", timings)
+        return 1, {"status": "FAIL", "publication_ready": False,
+                   "stage": "probe_scenes", "timings": timings}
+
+    server, _ = _start_ollama(gpu_visible=plan.visual_visible or "0")
+    try:
+        _activate_llm(server)
+        review_code = run(
+            [
+                sys.executable, "scripts/scene_probe.py",
+                "--book", str(out / "manuscript.json"),
+                "--art-dir", str(out / "art"),
+                "--reference-manifest", str(out / "references" / "reference_manifest.json"),
+                "--pages", "1,2,8",
+                "--out", str(out / "scene_probe_report.json"),
+                "--review-only",
+            ],
+            cwd=REPO,
+            env=_base_env(),
+            check=False,
+        )
+    finally:
+        server.unload()
+        server.stop()
+        cleanup_cuda()
+    try:
+        report = json.loads((out / "scene_probe_report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        _write_failure_report(
+            out, "probe_review", f"probe review report unreadable: {type(exc).__name__}", timings
+        )
+        return 1, {"status": "FAIL", "publication_ready": False,
+                   "stage": "probe_review", "timings": timings}
+    report["status"] = "PASS" if review_code == 0 else "FAIL"
+    report["publication_ready"] = False
+    report["timings"] = timings
+    _write_json(out / "release_report.json", report)
+    return (0 if review_code == 0 else 1), report
+
+
+def _write_failure_report(out: Path, stage: str, error: str, timings: dict) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    _write_json(
+        out / "release_report.json",
+        {
+            "status": "FAIL",
+            "publication_ready": False,
+            "stage": stage,
+            "error": error,
+            "failures": [error],
+            "timings": timings,
+        },
+    )
+
+
+def build() -> tuple[int, dict]:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    env = _base_env()
+    demo = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in ("1", "true", "yes")
+    story_only = os.getenv("TALEFORGE_STORY_ONLY", "").strip().lower() in ("1", "true", "yes")
+    if demo:
+        env.setdefault("APP_ENV", "development")
+        env.setdefault("STRICT_PRODUCTION", "false")
+        command = [
+            sys.executable, "scripts/produce_full_book.py",
+            "--demo", "--no-llm",
+            "--out", str(OUTPUT / "full-auto"),
+        ]
+        log("production mode: demo")
+        result = subprocess.run(command, cwd=str(REPO), env=env, check=False)
+        report_path = OUTPUT / "full-auto" / "release_report.json"
+        report = {}
+        if report_path.exists():
+            try:
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                report = {}
+        return result.returncode, report
+
+    out = OUTPUT / "full-auto"
+    sys.path.insert(0, str(REPO))
+    from app.services.ollama_runtime_service import cleanup_cuda, plan_gpus
+    from app.services.production_lessons_service import ProductionLessonsService
+
+    timings: dict = {}
+    plan = plan_gpus(dual=os.getenv("TALEFORGE_DUAL_GPU", "").strip().lower() in ("1", "true", "yes"))
+    _write_json(WORK / "gpu_plan.json", plan.to_dict())
+    server, tree = _start_ollama(gpu_visible=plan.writer_visible or "0")
+    _write_json(WORK / "ollama_tree.json", tree.to_dict())
+    try:
+        _activate_llm(server)
+        manuscript = _prepare_story(out, timings)
+        if story_only:
+            written = json.loads(manuscript.read_text(encoding="utf-8"))
+            craft = written.get("craft") or {}
+            review = written.get("review") or {}
+            story_report = {
+                "status": "story_only_complete",
+                "publication_ready": False,
+                "manuscript": str(manuscript),
+                "model": written.get("model"),
+                "provider": written.get("provider"),
+                "title": written.get("title"),
+                "pages": len(written.get("pages") or []),
+                "editorial": review.get("score"),
+                "craft": craft.get("score"),
+                "art_generated": False,
+                "pdf_generated": False,
+                "epub_generated": False,
+                "timings": timings,
+            }
+            lessons_store = ProductionLessonsService(path=REPO / "production_lessons.json")
+            lessons_store.record(
+                ProductionLessonsService.entry_from_reports(
+                    written,
+                    story_report,
+                    {"timings": timings, "seconds": round(time.time() - JOB_STARTED, 1)},
+                )
+            )
+            lessons_store.upload()
+            _write_json(out / "story_only_report.json", story_report)
+            log("story-only run complete: no art, PDF, or EPUB was generated")
+            return 0, story_report
+        probe_mode = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
+        if not probe_mode:
+            text_code = _prepare_text(out, timings)
+            if text_code != 0:
+                _write_failure_report(
+                    out, "text_editions", "text/edition preparation failed", timings
+                )
+                return 1, {"status": "FAIL", "publication_ready": False,
+                           "error": "text/edition preparation failed", "timings": timings}
+    finally:
+        server.unload()
+        server.stop()
+        cleanup_cuda()
+
+    if probe_mode:
+        return _run_scene_probe(out, plan, timings)
+
+    env = _publication_env()
+    env["CUDA_VISIBLE_DEVICES"] = plan.art_visible or "0"
+    command = [
+        sys.executable, "scripts/produce_full_book.py",
+        "--manuscript", str(manuscript),
+        "--generate-references", "--approve-references",
+        "--engine", "sdxl",
+        "--max-spreads", "13",
+        "--skip-editions",
+        "--skip-proofreading",
+        "--editions-report", str(out / "editions_report.json"),
+        "--out", str(out),
+    ]
+    log("production mode: publication")
+    result = subprocess.run(command, cwd=str(REPO), env=env, check=False)
+
+    approved, reason = _reference_pack_status(out)
+    if not approved:
+        log(f"stopping early: {reason}")
+        _write_failure_report(out, "reference_approval", reason, timings)
+        return 1, {
+            "status": "blocked",
+            "publication_ready": False,
+            "error": reason,
+            "reference_manifest": str(out / "references" / "reference_manifest.json"),
+        }
+
+    review = {}
+    rebuilt = False
+    server, _ = _start_ollama(gpu_visible=plan.visual_visible or "0")
+    try:
+        _activate_llm(server)
+        review = _run_visual_review(out)
+        if not review.get("passed"):
+            server.unload()
+            server.stop()
+            _regenerate_failed_pages(out, review)
+            _rebuild_pack(out, manuscript)
+            rebuilt = True
+            server, _ = _start_ollama(gpu_visible=plan.visual_visible or "0")
+            _activate_llm(server)
+            review = _run_visual_review(out)
+        if review.get("passed") and not rebuilt:
+            # Refresh the gate with the visual-review report so a clean review
+            # can actually promote the pack to publication-ready.
+            _rebuild_pack(out, manuscript)
+    finally:
+        server.unload()
+        server.stop()
+        cleanup_cuda()
+
+    report_path = out / "release_report.json"
+    report = {}
+    if report_path.exists():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report = {}
+    report["visual_review"] = review
+    report["timings"] = {**timings, **(report.get("timings") or {})}
+    report["timings"]["job_total_s"] = round(time.time() - JOB_STARTED, 1)
+    if review and not review.get("passed"):
+        report["publication_ready"] = False
+    try:
+        written = json.loads(manuscript.read_text(encoding="utf-8"))
+        lessons_store = ProductionLessonsService(path=REPO / "production_lessons.json")
+        lessons_store.record(
+            ProductionLessonsService.entry_from_reports(
+                written,
+                report,
+                {"timings": timings, "seconds": round(time.time() - JOB_STARTED, 1)},
+            )
+        )
+        lessons_store.upload()
+    except Exception as exc:  # noqa: BLE001 - lessons must never hide a valid pack
+        log(f"production lessons warning: {type(exc).__name__}: {exc}")
+    final_code = 0 if report.get("status") == "PASS" and report.get("publication_ready") else result.returncode
+    return final_code, report
+
+
+def publish_references() -> None:
+    if not os.getenv("HF_TOKEN", "").strip():
+        log("HF_TOKEN is not available inside the kernel; the GitHub Action mirrors references")
+        return
+    manifest = OUTPUT / "full-auto" / "references" / "reference_manifest.json"
+    if not manifest.exists():
+        log("no reference manifest to publish")
+        return
+    try:
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not payload.get("approved"):
+        log("reference pack is not approved; skipping Hugging Face mirror")
+        return
+    run(
+        [
+            sys.executable, "scripts/references_hf.py", "upload",
+            "--manifest", str(manifest),
+            "--repo", os.getenv("HF_REFERENCES_REPO", "auto"),
+        ],
+        cwd=REPO,
+        check=False,
+    )
+
+
+def publish_writer_feedback() -> None:
+    if not os.getenv("HF_TOKEN", "").strip():
+        log("HF_TOKEN is not available inside the kernel; the GitHub Action mirrors writer feedback")
+        return
+    try:
+        from app.services.writer_feedback_service import WriterFeedbackService
+
+        result = WriterFeedbackService(path=REPO / "data" / "writer_feedback.jsonl").upload()
+        log(f"writer feedback mirror: {result}")
+    except Exception as exc:  # noqa: BLE001 - feedback must not hide a valid book
+        log(f"writer feedback mirror warning: {type(exc).__name__}: {exc}")
+
+
+def publish_outputs(report: dict) -> None:
+    """Mirror the approved pack to Hugging Face from inside the kernel."""
+    if not report.get("publication_ready"):
+        log("publication gate did not pass; skipping Hugging Face output mirror")
+        return
+    token = os.getenv("HF_TOKEN", "").strip()
+    if not token:
+        log("HF_TOKEN is not available inside the kernel; use the local fetch path")
+        return
+    repo = os.getenv("HF_REPO_ID", "").strip()
+    if not repo:
+        log("HF_REPO_ID is not set; skipping Hugging Face output mirror")
+        return
+    try:
+        from huggingface_hub import HfApi
+
+        api = HfApi(token=token)
+        if repo == "auto":
+            user = api.whoami().get("name", "")
+            if not user:
+                log("could not determine Hugging Face user; skipping output mirror")
+                return
+            repo = f"{user}/taleforge-outputs"
+        api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        api.upload_folder(
+            folder_path=str(OUTPUT),
+            repo_id=repo,
+            repo_type="dataset",
+            path_in_repo=f"runs/{stamp}",
+            commit_message="TaleForge approved publication output",
+        )
+        log(f"outputs mirrored: https://huggingface.co/datasets/{repo}/tree/main/runs/{stamp}")
+    except Exception as exc:  # noqa: BLE001 - mirror must not hide a valid pack
+        log(f"output mirror warning: {type(exc).__name__}: {exc}")
+
+
+def archive_output() -> Path:
+    base = WORK / "taleforge-full-auto-output"
+    archive = shutil.make_archive(str(base), "zip", root_dir=str(WORK), base_dir="output")
+    return Path(archive)
+
+
+def main() -> int:
+    started = JOB_STARTED
+    status = "failed"
+    error = ""
+    archive = None
+    publication_ready = False
+    report: dict = {}
+    try:
+        load_job_config()
+        load_attached_secrets()
+        unpack_code()
+        story_only = os.getenv("TALEFORGE_STORY_ONLY", "").strip().lower() in ("1", "true", "yes")
+        if not story_only:
+            install_system_tools()
+        run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-lite.txt"], cwd=REPO)
+        if not story_only:
+            install_ml_dependencies()
+        code, report = build()
+        publication_ready = bool(report.get("publication_ready"))
+        publish_references()
+        publish_writer_feedback()
+        publish_outputs(report)
+        archive = archive_output()
+        status = "complete" if code in (0, 1) and report else "failed"
+        if report.get("status") == "story_only_complete":
+            status = "complete"
+            error = ""
+        elif report.get("status") == "blocked":
+            status = "blocked"
+            error = str(report.get("error") or "reference pack is not approved")
+        elif status != "complete":
+            error = f"produce_full_book.py exited with {code} and no release report"
+        elif not publication_ready and report.get("status") != "story_only_complete":
+            error = str(report.get("error") or "production completed, but the publication gate did not pass")
+    except Exception as exc:  # noqa: BLE001 - Kaggle needs a readable failure report
+        error = f"{type(exc).__name__}: {exc}"
+        log(error)
+    finally:
+        payload = {
+            "status": status,
+            "publication_ready": publication_ready,
+            "quality_gate": report.get("quality_gate"),
+            "story_only": report if report.get("status") == "story_only_complete" else None,
+            "error": error,
+            "seconds": round(time.time() - started, 1),
+            "timings": report.get("timings") or {},
+            "archive": str(archive) if archive else "",
+            "archive_bytes": archive.stat().st_size if archive and archive.exists() else 0,
+            "files": sorted(
+                str(path.relative_to(WORK))
+                for path in WORK.rglob("*")
+                if path.is_file()
+            )[:200],
+        }
+        REPORT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(f"report: {REPORT}")
+    return 0 if status == "complete" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

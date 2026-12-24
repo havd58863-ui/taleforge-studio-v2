@@ -1,0 +1,275 @@
+{% extends "studio_base.html" %}
+{% block title %}{{ project.title }} · TaleForge Studio{% endblock %}
+{% block content %}
+<section class="project-hero">
+  <div>
+    <a class="back-link" href="{{ url_for('studio.dashboard') }}">← كل المشاريع</a>
+    <span class="eyebrow">PROJECT · {{ project.id }}</span>
+    <h1>{{ project.title }}</h1>
+    <p class="muted">
+      {{ (project.bilingual_pair or project.language)|upper }} · {{ project.reading_direction|upper }} · {{ pages|length }} صفحة قصصية
+      · {{ project.status }}
+      {% if book.get('market_brief') %}<span class="status-pill">Market: {{ book.market_brief.verdict }}</span>{% endif %}
+      {% if book.get('approved') %}<span class="status-pill status-approved">معتمد</span>{% endif %}
+    </p>
+  </div>
+  <div class="hero-actions">
+    <a class="btn btn-ghost" href="#gallery">المعرض</a>
+    <a class="btn btn-ghost" href="#downloads">التنزيلات</a>
+  </div>
+</section>
+
+<section class="quick-nav" aria-label="أقسام المشروع">
+  <a href="#manuscript">المخطوط</a>
+  <a href="#uploads">الصور والمراجع</a>
+  <a href="#editor">محرر الصفحات</a>
+  <a href="#gallery">المعرض</a>
+  <a href="#production">الإنتاج</a>
+  <a href="#downloads">التنزيلات</a>
+</section>
+
+<section id="story-ingest" class="card section-card upload-first">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">00 · STORY INGEST</span>
+      <h2>قصة جاهزة + شخصيات</h2>
+      <p class="muted">ارفع .txt/.md/.json/.docx أو الصق قصة حرة. النظام يدرسها ويقسّمها إلى 24 صفحة مع مشاهد وSpreads.</p>
+    </div>
+    <span class="status-pill">{{ book.get('market_brief', {}).get('verdict', 'market pending') }}</span>
+  </div>
+  <form method="post" action="{{ url_for('studio.api_ingest', project_id=project.id) }}" enctype="multipart/form-data" class="stack-form" data-ajax-form>
+    <label class="field">ملف القصة
+      <input type="file" name="file" accept=".txt,.md,.json,.docx">
+    </label>
+    <label class="field">أو الصق القصة هنا
+      <textarea name="story_text" rows="6" placeholder="اكتب القصة كاملة… سيُقسّمها النظام تلقائياً إلى 24 صفحة متوازنة."></textarea>
+    </label>
+    <label class="field">أوصاف الشخصيات
+      <textarea name="characters" rows="3" placeholder="Luna | protagonist | فتاة فضولية، فانوس نحاسي&#10;Pip | companion | روح فانوس صغيرة"></textarea>
+    </label>
+    <label class="field">صور الشخصيات — تُستخدم كـ Reference Sheet وبيانات LoRA
+      <input type="file" name="character_images" accept="image/png,image/jpeg,image/webp" multiple>
+    </label>
+    <label class="field">أسماء الصور بالترتيب (اختياري)
+      <input type="text" name="character_names" placeholder="Luna, Pip — اتركه فارغاً لاستخدام أسماء الملفات">
+    </label>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">تحليل القصة وتقسيمها · Ingest</button>
+      <button class="btn btn-ghost" type="button" data-fill-defaults>ملء نموذج جاهز</button>
+    </div>
+  </form>
+</section>
+
+<section id="manuscript" class="card section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">01 · MANUSCRIPT</span>
+      <h2>المخطوط</h2>
+      <p class="muted">ارفع manuscript JSON أو الصق نصاً مقسماً إلى 24 صفحة. سيُحفظ داخل مجلد المشروع.</p>
+    </div>
+    <span class="status-pill">{{ pages|length }}/24</span>
+  </div>
+  <div class="split-grid">
+    <form method="post" action="{{ url_for('studio.api_manuscript', project_id=project.id) }}" enctype="multipart/form-data" class="stack-form">
+      <label class="field">رفع ملف JSON أو TXT
+        <input type="file" name="file" accept=".json,.txt,application/json,text/plain">
+      </label>
+      <button class="btn btn-primary" type="submit">رفع المخطوط · Upload</button>
+    </form>
+    <form method="post" action="{{ url_for('studio.api_manuscript', project_id=project.id) }}" class="stack-form">
+      <label class="field">لصق JSON أو 24 صفحة (افصل بينها بسطر فارغ أو ---)
+        <textarea name="paste" rows="7" placeholder='{"pages":[{"text":"...","scene":"..."}]}'></textarea>
+      </label>
+      <button class="btn btn-secondary" type="submit">حفظ النص · Save manuscript</button>
+    </form>
+  </div>
+  {% if book.get('review') %}
+  <div class="review-box {{ 'review-pass' if book.review.passed else 'review-fail' }}">
+    <strong>Editorial gate: {{ book.review.score }}</strong>
+    <span>{{ 'PASS' if book.review.passed else 'NEEDS REVISION' }}</span>
+    {% if book.review.errors %}<small>{{ book.review.errors|length }} errors</small>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section id="uploads" class="card section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">02 · REFERENCE & IMAGES</span>
+      <h2>الصور والمراجع</h2>
+      <p class="muted">ارفع Reference Sheet للبطل، أو صور المشاهد، أو صور تدريب Character LoRA. تُنظف الأسماء بـ secure_filename.</p>
+    </div>
+  </div>
+  <div class="upload-grid">
+    <form method="post" action="{{ url_for('studio.api_upload', project_id=project.id) }}" enctype="multipart/form-data" class="upload-card">
+      <input type="hidden" name="kind" value="reference">
+      <strong>Reference Sheet</strong>
+      <p class="tiny muted">صورة مرجعية للبطل / الأسلوب.</p>
+      <input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/bmp" required>
+      <button class="btn btn-secondary" type="submit">رفع المرجع</button>
+    </form>
+    <form method="post" action="{{ url_for('studio.api_upload', project_id=project.id) }}" enctype="multipart/form-data" class="upload-card">
+      <input type="hidden" name="kind" value="art">
+      <strong>صور مشاهد جاهزة</strong>
+      <p class="tiny muted">page_001.png … أو أسماء حسب الصفحة.</p>
+      <input type="file" name="files" accept="image/*" multiple>
+      <button class="btn btn-secondary" type="submit">رفع الصور</button>
+    </form>
+    <form method="post" action="{{ url_for('studio.api_upload', project_id=project.id) }}" enctype="multipart/form-data" class="upload-card">
+      <input type="hidden" name="kind" value="training">
+      <strong>صور تدريب LoRA</strong>
+      <p class="tiny muted">10–20 صورة للبطل؛ تُحفظ في training/.</p>
+      <input type="file" name="files" accept="image/*" multiple>
+      <button class="btn btn-secondary" type="submit">رفع للتدريب</button>
+    </form>
+  </div>
+  {% if gallery.reference_sheet %}
+  <div class="reference-preview">
+    <span class="tiny muted">Reference Sheet الحالي</span>
+    <img src="{{ url_for('studio.reference_file', project_id=project.id) }}" alt="Reference sheet">
+  </div>
+  {% endif %}
+</section>
+
+<section id="editor" class="card section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">03 · PAGE EDITOR</span>
+      <h2>محرر الصفحات الـ 24</h2>
+      <p class="muted">راجع كل صفحة، عدّل النص والمشهد، وراجع تخطيط الـ Spreads قبل الاعتماد.</p>
+    </div>
+    <form method="post" action="{{ url_for('studio.api_approve', project_id=project.id) }}" class="inline-form">
+      <button class="btn btn-approve" type="submit">اعتماد المخطوط · Approve</button>
+    </form>
+  </div>
+  <form method="post" action="{{ url_for('studio.api_pages', project_id=project.id) }}">
+    <div class="editor-toolbar">
+      <label>Spreads
+        <select name="max_spreads">
+          {% for value in [0, 1, 2, 3, 4] %}<option value="{{ value }}" {% if book.get('max_spreads', 2)|int == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>الاتجاه
+        <select name="reading_direction">
+          <option value="ltr" {% if book.get('reading_direction', 'ltr') == 'ltr' %}selected{% endif %}>LTR</option>
+          <option value="rtl" {% if book.get('reading_direction') == 'rtl' %}selected{% endif %}>RTL</option>
+        </select>
+      </label>
+      <span class="tiny muted">التخطيط: {{ book.get('structure', {}).get('spread_pairs', [])|length }} spread(s)</span>
+    </div>
+    <div class="page-editor-grid">
+      {% for page in pages %}
+      {% set n = page.page %}
+      <article class="page-card">
+        <header>
+          <strong>صفحة {{ n }}</strong>
+          {% if page.spread == 'left' %}<span class="badge badge-spread">LEFT</span>
+          {% elif page.spread == 'right' %}<span class="badge badge-spread">RIGHT</span>
+          {% else %}<span class="badge">SINGLE</span>{% endif %}
+          <span class="tiny muted">{{ page.word_count|default(0) }} words</span>
+        </header>
+        <textarea name="page_{{ n }}_text" rows="3" aria-label="نص الصفحة {{ n }}">{{ page.text }}</textarea>
+        {% if book.get('language_secondary') %}
+        <textarea name="page_{{ n }}_secondary" rows="3" aria-label="النص الثانوي للصفحة {{ n }}" placeholder="النص باللغة الثانية / second language">{{ page.text_secondary|default('') }}</textarea>
+        {% endif %}
+        <input name="page_{{ n }}_scene" value="{{ page.scene }}" aria-label="مشهد الصفحة {{ n }}" placeholder="وصف المشهد للرسم">
+      </article>
+      {% endfor %}
+    </div>
+    <div class="sticky-save">
+      <button class="btn btn-primary btn-block-mobile" type="submit">حفظ كل الصفحات · Save pages</button>
+    </div>
+  </form>
+</section>
+
+<section id="gallery" class="section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">04 · ART GALLERY</span>
+      <h2>معرض المشاهد والأغلفة</h2>
+      <p class="muted">حالة QualityService لكل صورة. أعد توليد أي صفحة تحتاج تحسيناً.</p>
+    </div>
+  </div>
+  <div class="gallery-grid">
+    {% for item in gallery['items'] %}
+    <article class="art-card {{ 'art-missing' if item.status == 'missing' else '' }}">
+      {% if item.url %}
+      <img loading="lazy" src="{{ item.url }}" alt="{{ item.key }}">
+      {% else %}
+      <div class="art-placeholder">لم تُولد بعد</div>
+      {% endif %}
+      <div class="art-meta">
+        <strong>{{ item.key }}</strong>
+        <span class="quality-badge quality-{{ item.status }}">{{ item.status }}</span>
+        {% if item.score is not none %}<span class="tiny muted">{{ item.score }}/100</span>{% endif %}
+      </div>
+      {% if item.notes %}<p class="tiny muted">{{ item.notes[:2]|join(' · ') }}</p>{% endif %}
+      {% if item.page %}
+      <button class="btn btn-small" type="button" data-regenerate data-project-id="{{ project.id }}" data-page="{{ item.page }}">إعادة توليد هذه الصفحة</button>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section id="production" class="card section-card production-panel">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">05 · PRODUCTION</span>
+      <h2>الإنتاج المتسلسل</h2>
+      <p class="muted">المهام تعمل في الخلفية بالتسلسل. لا تُغلق الصفحة؛ تُحدّث الحالة كل 3 ثوانٍ.</p>
+    </div>
+    <label class="demo-toggle"><input type="checkbox" data-demo> Demo safe mode</label>
+  </div>
+  <div class="job-buttons">
+    <button class="btn btn-primary btn-full-auto" type="button" data-job-action="full_auto" data-project-id="{{ project.id }}">
+      <b>★</b><span>ابدأ إنشاء قصة كاملة تلقائياً<br><small>Market → Story → Review → Art → PDF/X + EPUB + ZIP</small></span>
+    </button>
+    <button class="btn btn-step" type="button" data-job-action="write" data-project-id="{{ project.id }}">
+      <b>1</b><span>كتابة القصة<br><small>Gemma 4 + EditorialReview</small></span>
+    </button>
+    <button class="btn btn-step" type="button" data-job-action="art" data-project-id="{{ project.id }}">
+      <b>2</b><span>توليد الصور والأغلفة<br><small>SDXL + LoRA</small></span>
+    </button>
+    <button class="btn btn-step" type="button" data-job-action="produce" data-project-id="{{ project.id }}">
+      <b>3</b><span>التجهيز والتصدير<br><small>PDF/X · EPUB · ZIP</small></span>
+    </button>
+  </div>
+  <div class="job-panel" data-job-panel>
+    <div class="job-head"><strong data-job-title>لا توجد مهمة نشطة</strong><span data-job-state class="tiny muted">idle</span></div>
+    <div class="job-stage" data-job-message>اختر «ابدأ إنشاء قصة كاملة تلقائياً» أو أي زر منفصل.</div>
+    <div class="progress-track"><span data-job-progress style="width:0%"></span></div>
+    <pre data-job-log class="job-log">اختر زر إنتاج لبدء المهمة.</pre>
+  </div>
+  {% if jobs %}
+  <div class="job-history">
+    <span class="tiny muted">آخر المهام</span>
+    {% for job in jobs[:5] %}
+    <div class="job-row"><code>{{ job.action }}</code><span class="quality-badge quality-{{ 'pass' if job.status == 'succeeded' else 'fail' if job.status == 'failed' else 'missing' }}">{{ job.status }}</span><small>{{ job.created_at }}</small></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<section id="downloads" class="card section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">06 · DOWNLOADS</span>
+      <h2>ملفات الكتاب</h2>
+      <p class="muted">PDF/X الداخلي، الغلاف، PDF الشاشات، EPUB 3، كتاب التلوين، والحزمة الكاملة.</p>
+    </div>
+  </div>
+  {% if downloads['items'] %}
+  <div class="download-list">
+    {% for item in downloads['items'] if item.kind in ['pdf', 'epub', 'bundle', 'coloring'] %}
+    <a class="download-row" href="{{ item.url }}">
+      <span><strong>{{ item.name }}</strong><small>{{ item.kind|upper }} · {{ (item.size / 1024)|round(1) }} KB</small></span>
+      <span class="download-arrow">↓</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">لا توجد ملفات تصدير بعد. نفّذ الزر 3.</div>
+  {% endif %}
+</section>
+{% endblock %}

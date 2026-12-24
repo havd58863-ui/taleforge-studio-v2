@@ -1,0 +1,4 @@
+# Python-native workflow orchestration for TaleForge.
+# Prefect provides flow/task run history and a local UI; GPU concurrency remains
+# constrained by JobManager(max_workers=1).
+prefect==3.9.9

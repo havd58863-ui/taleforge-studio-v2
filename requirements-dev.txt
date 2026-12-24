@@ -1,0 +1,14 @@
+-r requirements-lite.txt
+-r requirements-orchestration.txt
+pytest==8.3.3
+ruff==0.6.9
+language_tool_python>=2.9
+
+# Local quality engineering (no GitHub Actions required).
+pytest-cov>=6,<7
+hypothesis>=6.112,<7
+coverage>=7.6,<8
+mypy>=1.13,<2
+bandit>=1.8,<2
+pip-audit>=2.7,<3
+fonttools>=4.55,<5

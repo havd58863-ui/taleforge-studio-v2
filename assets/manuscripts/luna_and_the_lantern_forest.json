@@ -1,0 +1,858 @@
+{
+  "mode": "editorial_approved",
+  "provider": "human",
+  "model": "taleforge-editorial",
+  "title": "Luna and the Lantern Forest",
+  "pages": [
+    {
+      "page": 1,
+      "text": "In the Whispering Forest, lanterns bloom at dawn. Luna helps her grandmother count them, one warm light at a time.",
+      "scene": "wide establishing shot of Luna and her grandmother among glowing lantern flowers at dawn, warm dappled light",
+      "beat": "hollow",
+      "refrain": false,
+      "word_count": 20
+    },
+    {
+      "page": 2,
+      "text": "Every lantern has a name, and every name has a place. Luna knows them all—except the one small lantern that never opens its soft, warm light.",
+      "scene": "medium shot of Luna walking a mossy path, touching lantern buds, one closed bud in the foreground",
+      "beat": "hollow",
+      "refrain": false,
+      "word_count": 26
+    },
+    {
+      "page": 3,
+      "text": "This morning, a hollow space waits beside the old stone bridge. Luna kneels and listens. The empty place hums, very softly, like a secret.",
+      "scene": "close on Luna kneeling by an empty hollow in the moss, one closed lantern bud, soft golden light",
+      "beat": "hollow",
+      "refrain": false,
+      "word_count": 24
+    },
+    {
+      "page": 4,
+      "text": "A tiny light flickers inside the bud, once, then twice. A voice thin as a bell says, 'Luna, I am Pip. I am lost.' Small light, hold on.",
+      "scene": "close on the closed lantern bud glowing from within, Luna's hand reaching toward it, light on her fingertips",
+      "beat": "inciting",
+      "refrain": true,
+      "word_count": 28
+    },
+    {
+      "page": 5,
+      "text": "Luna's heart knocks. The path to the hollow is dark, and the dawn is already climbing. But Pip's light is fading, and no one else can hear it.",
+      "scene": "low angle from the grass, Pip's light pulsing across Luna's worried face, dark forest path behind her",
+      "beat": "inciting",
+      "refrain": false,
+      "word_count": 28
+    },
+    {
+      "page": 6,
+      "text": "Luna takes the safe path home. It smells of warm bread and soap, and it is full of familiar sounds. She tells herself the light will find another keeper.",
+      "scene": "cosy wide shot of Luna on the safe path toward a warm cottage, lantern light in the windows, Pip's glow small behind her",
+      "beat": "refusal",
+      "refrain": false,
+      "word_count": 29
+    },
+    {
+      "page": 7,
+      "text": "At the garden gate, she stops. The latch is cold and easy to close. She closes it gently, and Pip's voice grows small behind the wood.",
+      "scene": "over-the-shoulder shot of Luna closing the garden gate, the forest dark beyond, a faint amber glow behind the fence",
+      "beat": "refusal",
+      "refrain": false,
+      "word_count": 26
+    },
+    {
+      "page": 8,
+      "text": "Inside, the kettle sings and the fire crackles. Luna holds her warm cup and does not drink. The empty place is still humming in her chest.",
+      "scene": "medium shot of Luna at the kitchen table, untouched cup, warm firelight, her eyes looking toward the window",
+      "beat": "refusal",
+      "refrain": false,
+      "word_count": 26
+    },
+    {
+      "page": 9,
+      "text": "She runs back before she can change her mind. The path is damp and slippery with rain, and the lantern bud is heavier than it looks.",
+      "scene": "dynamic shot of Luna running along the wet forest path, holding the glowing bud, hair and dress lifted by wind",
+      "beat": "first_attempt",
+      "refrain": false,
+      "word_count": 26
+    },
+    {
+      "page": 10,
+      "text": "A root catches her boot. The bud rolls into the cold, wet grass, and its light goes out. Luna crawls after it, mud on her knees, breath loud in her ears.",
+      "scene": "low angle in tall wet grass, Luna on her knees reaching for the dark lantern bud, cool shadows",
+      "beat": "first_attempt",
+      "refrain": false,
+      "word_count": 31
+    },
+    {
+      "page": 11,
+      "text": "She finds it under a fern, but the little light will not wake. 'Pip?' she whispers. Only the wind answers, and the forest feels much bigger than it did at breakfast.",
+      "scene": "close on Luna's muddy hands cradling the dim lantern bud, fern leaves around her, shallow focus",
+      "beat": "first_attempt",
+      "refrain": false,
+      "word_count": 31
+    },
+    {
+      "page": 12,
+      "text": "The dawn goes grey and still, and the air is cold. Luna sits at the foot of an old oak and listens to nothing at all. Small light, hold on.",
+      "scene": "desaturated wide shot of Luna sitting alone beneath a huge oak, grey mist, muted forest",
+      "beat": "dark_moment",
+      "refrain": true,
+      "word_count": 30
+    },
+    {
+      "page": 13,
+      "text": "Maybe the light was never meant for small hands. Maybe she should have stayed where it was warm. Her breath makes a small grey cloud.",
+      "scene": "high angle, Luna very small in a wide grey clearing, single cool light source, bare branches",
+      "beat": "dark_moment",
+      "refrain": false,
+      "word_count": 25
+    },
+    {
+      "page": 14,
+      "text": "She holds the dark bud against her chest. 'I am sorry,' she says. The words are small, but they are true, and the forest seems to lean in to listen.",
+      "scene": "intimate close on Luna hugging the dim lantern bud, tears on her cheek, soft grey light",
+      "beat": "dark_moment",
+      "refrain": false,
+      "word_count": 30
+    },
+    {
+      "page": 15,
+      "text": "Then the bud warms in her hands. A tiny light wakes inside it, and Pip's voice hums, low and steady, like a song under water.",
+      "scene": "warm close-up of the lantern bud glowing amber in Luna's hands, colour returning to her face, soft rim light",
+      "beat": "turn",
+      "refrain": false,
+      "word_count": 25
+    },
+    {
+      "page": 16,
+      "text": "Pip does not scold her. Pip simply stays, warm as a pocket, and shows her the way the light moves when someone is brave enough to carry it.",
+      "scene": "two-shot of Pip's tiny glowing form beside Luna, a ribbon of warm light winding between them through the grey",
+      "beat": "turn",
+      "refrain": false,
+      "word_count": 28
+    },
+    {
+      "page": 17,
+      "text": "Luna stands. The path to the hollow is still dark, but now she carries a light. One step, then another. The forest holds its breath.",
+      "scene": "heroic but gentle shot of Luna stepping forward on the dark path, lantern held high, warm light pushing back the shadows",
+      "beat": "climax",
+      "refrain": false,
+      "word_count": 25
+    },
+    {
+      "page": 18,
+      "text": "At the hollow, she kneels on the warm moss and sets the lantern down where everyone can see it. 'This is Pip's place,' she says. 'And Pip is welcome here.'",
+      "scene": "wide shot of Luna kneeling at the empty hollow, placing the glowing lantern in the moss, dawn light breaking through the trees",
+      "beat": "climax",
+      "refrain": false,
+      "word_count": 30
+    },
+    {
+      "page": 19,
+      "text": "The light spills out across the wet ground. The hollow fills with a warm golden glow, and one by one, the sleeping lanterns open their eyes. Small light, hold on.",
+      "scene": "the forest lit from within, lantern flowers blooming in a wave of warm light, Luna at the centre, awe on her face",
+      "beat": "climax",
+      "refrain": true,
+      "word_count": 30
+    },
+    {
+      "page": 20,
+      "text": "The neighbours come with quiet hands and warm bread. They do not ask what happened. They simply sit beside Luna and watch the new light grow.",
+      "scene": "wide warm shot of the forest community gathered around the glowing hollow, Luna and Pip together, full saturation",
+      "beat": "resolution",
+      "refrain": false,
+      "word_count": 26
+    },
+    {
+      "page": 21,
+      "text": "Grandmother counts the lanterns twice and smiles. 'You found the one we could not see,' she says. Her hands are warm around Luna's. 'We found each other.'",
+      "scene": "medium shot of Luna and her grandmother embracing near the glowing hollow, Pip on Luna's shoulder, soft evening light",
+      "beat": "resolution",
+      "refrain": false,
+      "word_count": 27
+    },
+    {
+      "page": 22,
+      "text": "That night, Luna counts the lanterns again. Every place is full. Pip keeps one soft spark inside, just in case someone small needs it.",
+      "scene": "final wide shot echoing page one, the forest full of lantern light at dusk, Luna and Pip on the old stone bridge",
+      "beat": "image_of_hope",
+      "refrain": false,
+      "word_count": 24
+    },
+    {
+      "page": 23,
+      "text": "She leaves the garden gate open a little. The path is dark, but the lanterns know the way.",
+      "scene": "medium shot of Luna opening the garden gate at dusk, warm lantern light spilling onto the path, Pip glowing beside her",
+      "beat": "image_of_hope",
+      "refrain": false,
+      "word_count": 18
+    },
+    {
+      "page": 24,
+      "text": "In the Whispering Forest, a new light flickers. A small voice says, 'I am here.' This time, someone is already listening.",
+      "scene": "close on a new lantern bud glowing in the moss, Luna's hand gently cupping it, Pip's warm light nearby, dawn breaking",
+      "beat": "image_of_hope",
+      "refrain": false,
+      "word_count": 21
+    }
+  ],
+  "brief": {
+    "title": "Luna and the Lantern Forest",
+    "logline": "Luna must find her friend before dawn closes the forest paths",
+    "audience": "children 4-8",
+    "age_band": "4-8",
+    "page_count": 24,
+    "words_per_page": [
+      25,
+      60
+    ],
+    "total_word_budget": 382,
+    "reading_level": "emerging reader (simple sentences, concrete nouns, 1-2 clauses)",
+    "tense": "present tense",
+    "pov": "third person, close to the child protagonist",
+    "refrain": "Small light, hold on.",
+    "beats": [
+      {
+        "name": "hollow",
+        "brief": "Ordinary world — show the character's want and their small lack",
+        "page_count": 3,
+        "temperature": 2,
+        "pages": [
+          1,
+          2,
+          3
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "inciting",
+        "brief": "Something arrives that cannot be ignored",
+        "page_count": 2,
+        "temperature": 3,
+        "pages": [
+          4,
+          5
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "refusal",
+        "brief": "Fear or doubt: the character tries the safe option first",
+        "page_count": 3,
+        "temperature": 2,
+        "pages": [
+          6,
+          7,
+          8
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "first_attempt",
+        "brief": "First try fails in a specific, visual way",
+        "page_count": 3,
+        "temperature": 3,
+        "pages": [
+          9,
+          10,
+          11
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "dark_moment",
+        "brief": "The lowest point — the character nearly gives up",
+        "page_count": 3,
+        "temperature": 2,
+        "pages": [
+          12,
+          13,
+          14
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "turn",
+        "brief": "A truth is understood (from a friend, a memory or the world)",
+        "page_count": 2,
+        "temperature": 3,
+        "pages": [
+          15,
+          16
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "climax",
+        "brief": "The choice that costs something — kindness/courage in action",
+        "page_count": 3,
+        "temperature": 4,
+        "pages": [
+          17,
+          18,
+          19
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "resolution",
+        "brief": "The world is repaired in a concrete, visible way",
+        "page_count": 2,
+        "temperature": 4,
+        "pages": [
+          20,
+          21
+        ],
+        "art_note": ""
+      },
+      {
+        "name": "image_of_hope",
+        "brief": "Final image that echoes page one, changed",
+        "page_count": 3,
+        "temperature": 3,
+        "pages": [
+          22,
+          23,
+          24
+        ],
+        "art_note": ""
+      }
+    ],
+    "constraints": [
+      "single point of view; the child protagonist acts, adults only assist",
+      "no death, no violence, no threat that a 4-year-old cannot resolve by the next page",
+      "fear may be shown but must be visually answerable (light, a hand, a small friend)",
+      "one refrain line repeated exactly three times across the book",
+      "every spread ends on a small hook that pulls the page turn",
+      "no didactic moral sentence — the lesson lives in the action",
+      "each page must carry one concrete sensory detail (sound, warmth, smell, texture)",
+      "dialogue under 40% of the text, and every line of dialogue moves the action",
+      "write every page in English — natural, idiomatic, read-aloud English; no translationese",
+      "do not switch language mid-book; the manuscript language is fixed to en"
+    ],
+    "style_bible": {
+      "palette": [
+        "#7AAE72",
+        "#D9E7AD",
+        "#F5D58C",
+        "#2E4A3A",
+        "#FFFDF9"
+      ],
+      "line": "soft graphite linework, gentle tapering, no harsh black",
+      "texture": "cold-press watercolour paper grain, visible light washes",
+      "lighting": "warm dappled light, one clear light direction",
+      "faces": "round cheeks, wide expressive eyes, minimal detail, no uncanny features",
+      "references": "classic picture-book painting; flat colour with soft gradients",
+      "style_key": "storybook_whimsical",
+      "max_sentences_per_page": 4
+    },
+    "series_hooks": [
+      "a recurring companion the child can meet again",
+      "a world rule that can be broken in a later book",
+      "an object that passes to a new protagonist",
+      "an episodic engine: each book solves one new problem in the same world"
+    ],
+    "recommended_format": "open_series",
+    "language": "en",
+    "reading_direction": "ltr"
+  },
+  "characters": [
+    {
+      "name": "Luna",
+      "role": "young explorer",
+      "consistency_token": "[luna_ref: soft oval face, warm brown skin, large hazel eyes, curly chestnut hair, forest-green pinafore dress, cream blouse, brown boots, small brass lantern]",
+      "visual_summary": "a six-year-old girl with a soft oval face, warm brown skin, large hazel eyes, curly chestnut hair, a forest-green pinafore dress over a cream blouse, brown boots, and a small brass lantern",
+      "hair": "curly chestnut hair",
+      "eyes": "large hazel eyes",
+      "outfit": "forest-green pinafore dress, cream blouse, brown boots",
+      "age": "six years old",
+      "species": "human"
+    },
+    {
+      "name": "Pip",
+      "role": "lantern spirit companion",
+      "consistency_token": "[pip_ref: palm-sized round lantern spirit, warm amber glow, translucent moth wings, tiny stick arms, smiling face]",
+      "visual_summary": "a palm-sized round lantern spirit with a warm amber glow, translucent moth wings, tiny stick arms, and a smiling face",
+      "hair": "none",
+      "eyes": "two tiny warm lights",
+      "outfit": "a woven reed belt with a tiny brass buckle",
+      "age": "ancient but childlike",
+      "species": "lantern spirit"
+    }
+  ],
+  "craft": {
+    "score": 0.0,
+    "critical": true,
+    "summary": "4 critical and 24 warning notes; craft score 0/100",
+    "notes": [
+      {
+        "page": 1,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 3,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 1 word for word"
+      },
+      {
+        "page": 3,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 4,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "33 words; target ceiling is 30"
+      },
+      {
+        "page": 5,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 7,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 7,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 7,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 8,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 6 word for word"
+      },
+      {
+        "page": 9,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "33 words; target ceiling is 30"
+      },
+      {
+        "page": 9,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 10,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 11,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "33 words; target ceiling is 30"
+      },
+      {
+        "page": 11,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 11,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 9 word for word"
+      },
+      {
+        "page": 12,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 13,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 13,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 13,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 15,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 16,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "32 words; target ceiling is 30"
+      },
+      {
+        "page": 17,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "35 words; target ceiling is 30"
+      },
+      {
+        "page": 18,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 19,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 21,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 23,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 24,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 22 word for word"
+      },
+      {
+        "page": 0,
+        "code": "repetitive_openers",
+        "severity": "warning",
+        "message": "10 pages start with 'the'; vary sentence openings"
+      }
+    ],
+    "critical_notes": [
+      {
+        "page": 3,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 1 word for word"
+      },
+      {
+        "page": 8,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 6 word for word"
+      },
+      {
+        "page": 11,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 9 word for word"
+      },
+      {
+        "page": 24,
+        "code": "repeated_page",
+        "severity": "critical",
+        "message": "page repeats page 22 word for word"
+      }
+    ],
+    "warnings": [
+      {
+        "page": 1,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 3,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 4,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "33 words; target ceiling is 30"
+      },
+      {
+        "page": 5,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 7,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 7,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 7,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 9,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "33 words; target ceiling is 30"
+      },
+      {
+        "page": 9,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 10,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 11,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "33 words; target ceiling is 30"
+      },
+      {
+        "page": 11,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 12,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 13,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 13,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 13,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 15,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 16,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "32 words; target ceiling is 30"
+      },
+      {
+        "page": 17,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "35 words; target ceiling is 30"
+      },
+      {
+        "page": 18,
+        "code": "no_sensory_detail",
+        "severity": "warning",
+        "message": "add one concrete sound, smell, texture, temperature or light detail"
+      },
+      {
+        "page": 19,
+        "code": "above_target",
+        "severity": "warning",
+        "message": "31 words; target ceiling is 30"
+      },
+      {
+        "page": 21,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 23,
+        "code": "weak_page_turn",
+        "severity": "warning",
+        "message": "odd story page ends flat; add a concrete page-turn hook"
+      },
+      {
+        "page": 0,
+        "code": "repetitive_openers",
+        "severity": "warning",
+        "message": "10 pages start with 'the'; vary sentence openings"
+      }
+    ]
+  },
+  "strict": true,
+  "notice": "Production manuscript approved for illustration and publication review.",
+  "review": {
+    "score": 100.0,
+    "passed": true,
+    "findings": [],
+    "errors": [],
+    "warnings": [],
+    "critical_warnings": [],
+    "metrics": {
+      "pages": 24,
+      "total_words": 634,
+      "average_words_per_page": 26.4,
+      "reading_grade": 2.23,
+      "target_grade": 3.5,
+      "reading_grade_language": "en",
+      "refrain_pages": [
+        4,
+        12,
+        19
+      ],
+      "sensory_pages": 24,
+      "dialogue_pages": 0,
+      "repeated_pages": [],
+      "word_window": [
+        10,
+        50
+      ],
+      "trade_picture_book": true,
+      "strict": false,
+      "score_threshold": null,
+      "critical_warnings": []
+    },
+    "craft_notes": []
+  },
+  "series": {
+    "score": 77.0,
+    "decision": "open_series",
+    "recommended_books": 6,
+    "dimensions": {
+      "recurring_cast": 20,
+      "world_rules": 13,
+      "episodic_engine": 9.0,
+      "brand_symbol": 15,
+      "age_ladder": 10,
+      "visual_variety": 5,
+      "market_series_demand": 5.0
+    },
+    "reasons": [
+      "recurring cast: 1 ongoing character(s) — a series needs at least one constant",
+      "world rules detected: 2 (rules can be broken in later books)",
+      "episodic engine signals: 2",
+      "brand symbol: lantern",
+      "age span: 4 years (wider span = easier ladder to a younger/older line)",
+      "distinct locations available for covers: 1",
+      "no market dataset — series demand uses the neutral baseline"
+    ],
+    "next_book_hooks": [
+      "Book 2 — a new lantern appears and breaks the same world rule in a new place",
+      "Book 3 — the companion needs help for the first time; the child becomes the helper",
+      "Book 4 — a second child enters the world and must learn the same lesson differently"
+    ],
+    "brand_rules": [
+      "same protagonist name and companion in every book",
+      "same object or colour motif on every cover (shelf recognition in 3 seconds)",
+      "same trim size, page count and price point across the series",
+      "each book solves a different emotional problem — never the same lesson twice"
+    ]
+  },
+  "market_brief": {
+    "before_writing": true,
+    "language": "en",
+    "language_secondary": "",
+    "pair": "en",
+    "bilingual": false,
+    "target_market": "en",
+    "age_band": "4-8",
+    "tone": "warm, intimate and quietly funny",
+    "vocabulary": "simple verbs, repeated refrain, concrete sensory detail",
+    "commercial_hook": "a fresh angle on a familiar childhood moment",
+    "keywords": [
+      "luna",
+      "lantern",
+      "forest",
+      "unicorn magic",
+      "nature environment",
+      "children's picture book",
+      "read aloud",
+      "bedtime story",
+      "kids book",
+      "illustrated storybook"
+    ],
+    "keywords_secondary": [],
+    "keywords_combined": [
+      "luna",
+      "lantern",
+      "forest",
+      "unicorn magic",
+      "nature environment",
+      "children's picture book",
+      "read aloud",
+      "bedtime story",
+      "kids book",
+      "illustrated storybook"
+    ],
+    "market_score": 65.0,
+    "verdict": "needs_differentiation",
+    "tropes": [
+      "unicorn_magic",
+      "nature_environment"
+    ],
+    "differentiation": 0.6107,
+    "demand": 0.5,
+    "competition": 0.0,
+    "evidence": [
+      "no dataset supplied — using the curated baseline (heuristic, not market data)",
+      "matched tropes: unicorn_magic, nature_environment",
+      "'unicorn_magic' appears in 16.0% of the sampled market",
+      "title novelty not measurable without a dataset (neutral 0.60 assumed)",
+      "confidence low: supply a market dataset in secure_data/datasets to certify demand"
+    ],
+    "basis": "curated_baseline",
+    "confidence": "low",
+    "recommended_spreads": 2,
+    "generated_at": "2026-12-13T15:02:15Z",
+    "source": "MarketResearchService"
+  }
+}

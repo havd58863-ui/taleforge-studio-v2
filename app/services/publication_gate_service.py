@@ -1,0 +1,386 @@
+"""Strict publication quality gate.
+
+A pack is only ``publication_ready`` when the KDP print geometry, 300 dpi
+artwork, character/scene consistency against the reference sheet and EPUB
+validation all pass. A demo run may build a complete pack, but it is never
+publication-ready.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from app.services.page_layout_service import PageLayoutService
+from app.services.quality_service import QualityService
+
+GATE_KEYS = (
+    "kdp_margins",
+    "art_present",
+    "art_complete",
+    "reference_sheet",
+    "reference_approval",
+    "production_art",
+    "dpi_300",
+    "character_consistency",
+    "scene_consistency",
+    "visual_review",
+    "proofreading",
+    "epub",
+    "demo_excluded",
+)
+
+
+class PublicationGateService:
+    def __init__(
+        self,
+        trim_size: str = "US_6_X_9",
+        page_count: int = 32,
+        min_dpi: float = 300.0,
+        min_similarity: float = 0.55,
+    ) -> None:
+        self.trim_size = trim_size
+        self.page_count = int(page_count)
+        self.min_dpi = float(min_dpi)
+        self.min_similarity = float(min_similarity)
+
+    def _page_mm(self, path: Path) -> tuple:
+        name = path.name.lower()
+        if name.startswith("wide_"):
+            layout = PageLayoutService.build_spread_canvas_layout(trim_size=self.trim_size)
+            return layout.page_box_mm
+        if name.startswith("cover_"):
+            spec = PageLayoutService.build_cover_layout(
+                trim_size=self.trim_size, page_count=self.page_count
+            )
+            if "wrap" in name:
+                return spec.page_box_mm
+            panel = spec.back if "back" in name else spec.front
+            return (
+                panel.width_mm + spec.bleed_mm,
+                panel.height_mm + 2 * spec.bleed_mm,
+            )
+        layout = PageLayoutService.build_layout(trim_size=self.trim_size, page_type="full_bleed")
+        return layout.page_box_mm
+
+    @staticmethod
+    def art_files(art_dir: Optional[str]) -> List[Path]:
+        if not art_dir:
+            return []
+        folder = Path(art_dir)
+        if not folder.exists():
+            return []
+        files = []
+        for pattern in ("page_*.png", "wide_*.png", "cover_*.png"):
+            files.extend(sorted(folder.glob(pattern)))
+        return [path for path in files if path.is_file()]
+
+    @staticmethod
+    def _load_json(path: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not path:
+            return None
+        candidate = Path(path)
+        if not candidate.exists():
+            return None
+        try:
+            return json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    @staticmethod
+    def reference_approval(manifest: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """A production reference pack must be approved and cover every character."""
+        if not manifest:
+            return {
+                "passed": False,
+                "reason": "approved reference_manifest.json is required",
+                "characters": 0,
+                "sheet": "",
+            }
+        characters = manifest.get("characters") or []
+        complete = bool(characters)
+        for character in characters:
+            images = character.get("images") or {}
+            for view in ("close", "medium", "full"):
+                entries = images.get(view) or []
+                if not entries or not any(entry.get("passed") for entry in entries):
+                    complete = False
+                    break
+            if not character.get("passed"):
+                complete = False
+            if not complete:
+                break
+        sheet = manifest.get("sheet") or {}
+        sheet_quality = sheet.get("quality") or {}
+        sheet_path = Path(str(sheet.get("path", "")))
+        sheet_ok = bool(sheet_quality.get("passed")) and sheet_path.exists()
+        passed = bool(manifest.get("approved")) and complete and sheet_ok
+        reason = ""
+        if not manifest.get("approved"):
+            reason = "reference pack is not approved"
+        elif not complete:
+            reason = "every character needs passing close, medium and full views"
+        elif not sheet_ok:
+            reason = "the approved reference sheet is missing or failed its print gate"
+        return {
+            "passed": passed,
+            "reason": reason,
+            "characters": len(characters),
+            "sheet": str(sheet_path) if sheet_path else "",
+            "sheet_gate": bool(sheet_quality.get("passed")),
+        }
+
+    @staticmethod
+    def production_art(manifest: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Placeholder or provider-less art can never be publication-ready."""
+        if not manifest:
+            return {"passed": False, "reason": "art_manifest.json is required", "provider": ""}
+        provider = manifest.get("provider") or {}
+        name = str(provider.get("provider") or "")
+        available = bool(provider.get("available"))
+        placeholder = bool(manifest.get("placeholder"))
+        passed = bool(not placeholder and available and name not in ("", "none", "placeholder"))
+        reason = ""
+        if placeholder:
+            reason = "placeholder art is not publication-ready"
+        elif not available:
+            reason = "no live image provider recorded in the art manifest"
+        elif not name:
+            reason = "art manifest has no provider name"
+        return {
+            "passed": passed,
+            "reason": reason,
+            "provider": name,
+            "available": available,
+            "placeholder": placeholder,
+        }
+
+    @staticmethod
+    def _reference_candidates(
+        manifest: Optional[Dict[str, Any]], fallback: Optional[Path]
+    ) -> List[Path]:
+        """Prefer real character views over the multi-panel sheet for similarity."""
+        candidates: List[Path] = []
+        for character in (manifest or {}).get("characters") or []:
+            images = character.get("images") or {}
+            for view in ("full", "medium", "close"):
+                chosen = next(
+                    (
+                        entry for entry in images.get(view) or []
+                        if entry.get("passed")
+                        and entry.get("path")
+                        and Path(entry["path"]).exists()
+                    ),
+                    None,
+                )
+                if chosen:
+                    candidates.append(Path(chosen["path"]))
+                    break
+        if not candidates and fallback is not None:
+            candidates.append(fallback)
+        return candidates
+
+    def evaluate(
+        self,
+        art_dir: Optional[str],
+        reference_sheet: Optional[str] = None,
+        demo: bool = False,
+        preflight: Optional[Dict[str, int]] = None,
+        epub_report: Optional[Dict[str, Any]] = None,
+        reference_manifest: Optional[str] = None,
+        art_manifest: Optional[str] = None,
+        visual_review: Optional[str] = None,
+        proofreading_report: Optional[Dict[str, Any]] = None,
+        proofreading_required: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        preflight = preflight or {}
+        epub_report = epub_report or {}
+        reference_manifest_data = self._load_json(reference_manifest)
+        art_manifest_data = self._load_json(art_manifest)
+        visual_data = self._load_json(visual_review)
+        files = self.art_files(art_dir)
+        if reference_manifest_data:
+            approved_sheet = (reference_manifest_data.get("sheet") or {}).get("path")
+            if approved_sheet and Path(approved_sheet).exists():
+                reference_sheet = approved_sheet
+        reference = Path(reference_sheet) if reference_sheet else None
+        if reference is not None and not reference.exists():
+            reference = None
+
+        checks: Dict[str, bool] = {}
+        notes: List[str] = []
+        details: List[Dict[str, Any]] = []
+
+        checks["kdp_margins"] = (
+            preflight.get("interior") == 0 and preflight.get("cover") == 0
+        )
+        if not checks["kdp_margins"]:
+            notes.append("KDP interior/cover preflight did not pass")
+
+        checks["art_present"] = bool(files)
+        if not files:
+            notes.append("no rendered page or cover art was supplied")
+        missing_art = (art_manifest_data or {}).get("missing")
+        checks["art_complete"] = bool(art_manifest_data) and missing_art == 0
+        if not checks["art_complete"]:
+            notes.append("art manifest must confirm that every required page and cover render completed")
+
+        checks["reference_sheet"] = reference is not None
+        if reference is None:
+            notes.append("a character/style reference sheet is required for consistency checks")
+
+        approval = self.reference_approval(reference_manifest_data)
+        checks["reference_approval"] = bool(approval["passed"])
+        if not approval["passed"]:
+            notes.append(
+                "reference approval failed: "
+                + (approval.get("reason") or "approved character references are required")
+            )
+
+        production = self.production_art(art_manifest_data)
+        checks["production_art"] = bool(production["passed"])
+        if not production["passed"]:
+            notes.append(
+                "production art failed: "
+                + (production.get("reason") or "real provider art is required")
+            )
+
+        seen: Dict[str, str] = {}
+        if reference is not None:
+            seen[QualityService._hashes(str(reference))["content_hash"]] = str(reference)
+        reference_candidates = self._reference_candidates(reference_manifest_data, reference)
+
+        dpi_ok = bool(files)
+        art_ok = bool(files)
+        reference_ok = bool(files) and reference is not None
+        duplicate_found = False
+        for path in files:
+            chosen_reference = reference
+            if reference_candidates:
+                chosen_reference = max(
+                    reference_candidates,
+                    key=lambda candidate: QualityService.compare_to_reference(
+                        str(path), str(candidate)
+                    )["similarity"],
+                )
+            try:
+                quality = QualityService.evaluate_image(
+                    str(path),
+                    page_mm=self._page_mm(path),
+                    target_dpi=self.min_dpi,
+                    reference_image_path=(
+                        str(chosen_reference) if chosen_reference is not None else None
+                    ),
+                    reference_required=chosen_reference is not None,
+                    min_reference_similarity=self.min_similarity,
+                    seen_hashes=seen,
+                )
+            except Exception as exc:  # noqa: BLE001 - reported as a gate failure
+                dpi_ok = False
+                art_ok = False
+                reference_ok = False
+                details.append({"file": str(path), "error": f"{type(exc).__name__}: {exc}"})
+                continue
+
+            metrics = quality["metrics"]
+            gate = quality["gate"]
+            file_dpi_ok = metrics["effective_dpi"] >= self.min_dpi * 0.97
+            dpi_ok = dpi_ok and file_dpi_ok
+            art_ok = art_ok and bool(quality["passed"])
+            if reference is not None:
+                reference_ok = reference_ok and bool(gate["reference_ok"])
+            duplicate_found = duplicate_found or not bool(gate["duplicate_ok"])
+            seen[metrics["content_hash"]] = str(path)
+            reference_metrics = metrics.get("reference") or {}
+            details.append(
+                {
+                    "file": str(path),
+                    "passed": bool(quality["passed"]),
+                    "effective_dpi": metrics["effective_dpi"],
+                    "reference_similarity": reference_metrics.get("similarity"),
+                    "reference_file": str(chosen_reference) if chosen_reference else "",
+                    "notes": quality["notes"],
+                }
+            )
+
+        checks["dpi_300"] = dpi_ok
+        if not dpi_ok:
+            notes.append(f"every image must be at least {self.min_dpi:.0f} dpi")
+        checks["character_consistency"] = reference_ok
+        if not reference_ok:
+            notes.append(
+                "character consistency failed: every scene must match the reference sheet "
+                f"(similarity >= {self.min_similarity:.2f})"
+            )
+        checks["scene_consistency"] = art_ok and not duplicate_found
+        if not checks["scene_consistency"]:
+            notes.append("scene consistency failed: an image missed a print gate or duplicated another")
+
+        # The director layer is optional for old packs, but a pack that records
+        # a style bible or shot plan must pass it. This lets existing fixtures
+        # stay valid while a production pack cannot silently omit the new gate.
+        style_block = (art_manifest_data or {}).get("visual_style_bible") or {}
+        if style_block.get("path"):
+            checks["visual_style_bible"] = bool(style_block.get("passed"))
+            if not checks["visual_style_bible"]:
+                notes.append("visual style bible failed validation")
+        plan_block = (art_manifest_data or {}).get("shot_plan") or {}
+        if plan_block.get("path"):
+            portrait_risks = plan_block.get("portrait_risks") or []
+            checks["shot_plan"] = bool(plan_block.get("passed")) and not portrait_risks
+            if not checks["shot_plan"]:
+                notes.append(
+                    "shot plan failed: portrait risk on page(s) "
+                    + ", ".join(str(page) for page in portrait_risks[:8])
+                )
+        strict_visual = os.getenv("STRICT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
+        if visual_data is None:
+            checks["visual_review"] = not strict_visual
+            if strict_visual:
+                notes.append("strict production requires an image-first visual review report")
+        else:
+            checks["visual_review"] = bool(visual_data.get("passed"))
+            if not checks["visual_review"]:
+                notes.append("image-first visual review failed; regenerate or inpaint the flagged pages")
+        # No caller may disable proofreading for a non-demo publication.
+        # The parameter can make a demo stricter, but production always requires it.
+        require_proofreading = (not demo) or bool(proofreading_required)
+        if require_proofreading:
+            checks["proofreading"] = bool(
+                proofreading_report
+                and proofreading_report.get("available") is True
+                and proofreading_report.get("passed") is True
+            )
+            if not checks["proofreading"]:
+                notes.append("a present, available and passing proofreading report is required before publication")
+        else:
+            checks["proofreading"] = True
+        checks["epub"] = bool(epub_report.get("passed"))
+        if not checks["epub"]:
+            notes.append("EPUB 3 fixed-layout validation did not pass")
+        checks["demo_excluded"] = not demo
+        if demo:
+            notes.append("demo run: never publication-ready")
+
+        passed = all(bool(value) for value in checks.values())
+        return {
+            "passed": passed,
+            "publication_ready": passed,
+            "checks": checks,
+            "notes": notes,
+            "art_files": len(files),
+            "reference_sheet": str(reference) if reference is not None else "",
+            "reference_manifest": reference_manifest or "",
+            "reference_approval": approval,
+            "production_art": production,
+            "visual_review": {
+                "path": visual_review or "",
+                "passed": checks["visual_review"],
+                "failures": (visual_data or {}).get("failures", []),
+            },
+            "proofreading": proofreading_report or {},
+            "min_dpi": self.min_dpi,
+            "min_reference_similarity": self.min_similarity,
+            "details": details,
+        }

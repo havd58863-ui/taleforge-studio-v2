@@ -1,0 +1,70 @@
+name: Mirror Kaggle Artifacts
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 10 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: taleforge-mirror-kaggle-artifacts
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_REPO_ID: ${{ secrets.HF_REPO_ID || 'youssine/taleforge-outputs' }}
+      HF_LORA_REPO: ${{ secrets.HF_LORA_REPO || 'youssine/taleforge-loras' }}
+      HF_WRITER_LORA_REPO: ${{ secrets.HF_WRITER_LORA_REPO || 'youssine/taleforge-writer-loras' }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Kaggle and Hugging Face clients
+        run: |
+          python -m pip install --upgrade pip
+          pip install "kaggle==2.2.5" "six" "huggingface_hub>=0.26,<1" "requests"
+
+      - name: Mirror latest publication output
+        run: |
+          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN is required"; exit 1; }
+          python scripts/kaggle_runner.py --fetch-only \
+            --kernel-id "${KAGGLE_USERNAME}/taleforge-full-auto" \
+            --download-dir kaggle_output/full-auto \
+            --hf-repo "${HF_REPO_ID}" \
+            || echo "::warning::no complete full-auto output is available yet"
+
+      - name: Mirror latest character LoRA
+        run: |
+          python scripts/kaggle_runner.py --fetch-only \
+            --kernel-id "${KAGGLE_USERNAME}/taleforge-train-lora" \
+            --download-dir kaggle_output/train-lora \
+            || echo "::warning::no complete train-lora output is available yet"
+          if [ -d kaggle_output/train-lora/weights ]; then
+            python scripts/upload_lora.py --path kaggle_output/train-lora/weights --repo "${HF_LORA_REPO}"
+          fi
+
+      - name: Mirror latest writer adapter
+        run: |
+          python scripts/kaggle_runner.py --fetch-only \
+            --kernel-id "${KAGGLE_USERNAME}/taleforge-train-writer" \
+            --download-dir kaggle_output/train-writer \
+            || echo "::warning::no complete train-writer output is available yet"
+          if [ -d kaggle_output/train-writer/weights ]; then
+            python scripts/upload_lora.py --path kaggle_output/train-writer/weights --repo "${HF_WRITER_LORA_REPO}"
+          fi

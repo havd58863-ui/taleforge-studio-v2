@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    paths-ignore:
+      - "**/*.md"
+      - ".agents/**"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - ".agents/**"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+jobs:
+  release-readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_ENV: development
+      STRICT_PRODUCTION: "false"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements-lite.txt
+            requirements-dev.txt
+
+      - name: Install print and EPUB system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ghostscript poppler-utils qpdf default-jre-headless
+          # Extra ICC profiles are helpful but Ghostscript ships a CMYK fallback.
+          sudo apt-get install -y --no-install-recommends icc-profiles-free || true
+          # EPUBCheck is optional: the Python validator is always the gate.
+          if apt-cache show epubcheck >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends epubcheck || true
+          fi
+
+      - name: Report system tools
+        run: |
+          gs --version
+          pdffonts -v | head -2
+          qpdf --version
+          epubcheck --version || echo "EPUBCheck package unavailable; using the built-in validator"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Ruff
+        run: ruff check app scripts tests
+
+      - name: Unit and integration tests (Phase 1-8)
+        run: python -m pytest -q
+
+      - name: Build the complete commercial pack
+        run: python scripts/produce_full_book.py --demo --no-llm --out output/ci
+
+      - name: Assert preflight and EPUB FXL reports
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("output/ci/release_report.json").read_text(encoding="utf-8"))
+          assert report["status"] == "PASS", report
+          assert report["epub_validation"]["passed"] is True, report["epub_validation"]
+          assert report["preflight"], "preflight did not run"
+          assert all(code == 0 for code in report["preflight"].values()), report["preflight"]
+          assert report["artifacts"]["interior_pdf"]
+          assert report["artifacts"]["cover_pdf"]
+          assert report["artifacts"]["screen_pdf"]
+          assert report["artifacts"]["epub"]
+          gate = report["quality_gate"]
+          assert gate["checks"]["kdp_margins"] is True, gate
+          assert gate["checks"]["epub"] is True, gate
+          assert report["publication_ready"] is False, "a demo pack must never be publication-ready"
+          print("CI reports: PASS")
+          PY
+
+      - name: Verify repository completeness
+        run: python scripts/verify_upload.py --path .
+
+      - name: End-to-end smoke test
+        run: python scripts/smoke_test.py
+
+      - name: Upload release evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence
+          path: |
+            output/ci/release_report.json
+            output/ci/epub_validation.json
+          if-no-files-found: warn

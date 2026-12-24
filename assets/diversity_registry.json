@@ -1,0 +1,34 @@
+[
+  {
+    "title": "The Cardboard Kingdom of Clementine",
+    "characters": ["Clementine", "Barnaby"],
+    "niches": ["moving_house", "new_sibling", "friendship_group", "adventure_quest"],
+    "refrain": "One small step at a time.",
+    "central_object": "cardboard throne",
+    "recorded_at": "2026-12-18T00:00:00Z"
+  },
+  {
+    "title": "The Cardboard Castle of New Street",
+    "characters": ["Leo", "Barnaby", "Mom"],
+    "niches": ["moving_house", "friendship_group", "nature_environment", "adventure_quest"],
+    "refrain": "One small step at a time.",
+    "central_object": "cardboard castle",
+    "recorded_at": "2026-12-18T00:00:00Z"
+  },
+  {
+    "title": "Luna and the Lantern Forest",
+    "characters": ["Luna", "Pip"],
+    "niches": ["fear_of_dark", "friendship_group", "adventure_quest", "nature_environment"],
+    "refrain": "Small light, hold on.",
+    "central_object": "lantern",
+    "recorded_at": "2026-12-18T00:00:00Z"
+  },
+  {
+    "title": "Mila and the River of Lost Wishes",
+    "characters": ["Mila"],
+    "niches": ["friendship_group", "nature_environment", "adventure_quest"],
+    "refrain": "Listen first, then speak.",
+    "central_object": "wish",
+    "recorded_at": "2026-12-18T00:00:00Z"
+  }
+]

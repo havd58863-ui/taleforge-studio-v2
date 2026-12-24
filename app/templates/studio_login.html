@@ -1,0 +1,16 @@
+{% extends "studio_base.html" %}
+{% block title %}PIN · TaleForge Studio{% endblock %}
+{% block content %}
+<section class="login-card card">
+  <span class="eyebrow">PRIVATE ACCESS</span>
+  <h1>رمز الدخول</h1>
+  <p class="muted">هذه اللوحة محمية برمز PIN شخصي. أدخله للمتابعة إلى مساحة الإنتاج.</p>
+  <form method="post" action="{{ url_for('studio.login') }}" class="stack-form">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <label for="pin">PIN</label>
+    <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" autofocus required>
+    <button class="btn btn-primary btn-block" type="submit">دخول · Unlock</button>
+  </form>
+  <p class="tiny muted">الرمز يُضبط عبر TALEFORGE_ACCESS_PIN ولا يُخزّن في المتصفح.</p>
+</section>
+{% endblock %}

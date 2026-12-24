@@ -1,0 +1,30 @@
+# Heavy or deployment-specific packages. None of these are needed to boot the
+# API, render the 32-page book, run preflight/EPUB validation, or execute CI.
+# Install with: pip install -r requirements-optional.txt
+
+# --- Optional image/coloring enhancements ---
+opencv-python-headless==4.10.0.84
+scikit-image==0.25.0
+pdf2image==1.17.0
+imageio==2.36.1
+matplotlib==3.9.2
+
+# --- AI print super-resolution (Real-ESRGAN via spandrel) ---
+spandrel>=0.4,<0.5
+einops>=0.8
+
+# --- Offline proofreading gate (Java required) ---
+language_tool_python>=2.9
+
+# --- Optional research / vector search ---
+kaggle==2.2.5
+sentence-transformers==3.2.1
+faiss-cpu==1.8.0
+
+# --- Deployment integrations ---
+psycopg2-binary==2.9.9
+boto3==1.35.22
+minio==7.2.8
+
+# Optional coloring-book SVG vectorisation:
+# pip install vtracer

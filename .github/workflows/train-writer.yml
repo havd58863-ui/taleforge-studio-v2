@@ -1,0 +1,74 @@
+name: Train Writer
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: taleforge-train-writer
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      TALEFORGE_KAGGLE_SECRETS_DATASET: ${{ secrets.TALEFORGE_KAGGLE_SECRETS_DATASET }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_WRITER_DATA_REPO: ${{ secrets.HF_WRITER_DATA_REPO || 'youssine/taleforge-writer-data' }}
+      HF_WRITER_LORA_REPO: ${{ secrets.HF_WRITER_LORA_REPO || 'youssine/taleforge-writer-loras' }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Kaggle and Hugging Face clients
+        run: |
+          python -m pip install --upgrade pip
+          pip install "kaggle==2.2.5" "six" "huggingface_hub>=0.26,<1"
+
+      - name: Validate required secrets
+        run: |
+          if [ -z "${KAGGLE_KEY:-}" ] && [ -z "${KAGGLE_API_TOKEN:-}" ]; then
+            echo "::error::KAGGLE_KEY or KAGGLE_API_TOKEN is required"
+            exit 1
+          fi
+          if [ -z "${KAGGLE_USERNAME:-}" ] && [ -z "${KAGGLE_API_TOKEN:-}" ]; then
+            echo "::error::KAGGLE_USERNAME is required for legacy KAGGLE_KEY authentication"
+            exit 1
+          fi
+          if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
+            echo "::notice::using ${KAGGLE_USERNAME}/taleforge-secrets for kernel-side writer upload"
+          fi
+          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN is not set"; exit 1; }
+
+      - name: Download writer feedback
+        continue-on-error: true
+        run: |
+          python scripts/writer_data_hf.py download \
+            --repo "${HF_WRITER_DATA_REPO:-youssine/taleforge-writer-data}" \
+            --out data/writer_feedback.jsonl
+
+      - name: Push code dataset and launch Kaggle writer training (no wait)
+        run: |
+          if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
+            TALEFORGE_KAGGLE_SECRETS_DATASET="${KAGGLE_USERNAME}/taleforge-secrets"
+          fi
+          args=(--job train-writer --gpu --no-wait)
+          if [ -n "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
+            args+=(--secrets-dataset "$TALEFORGE_KAGGLE_SECRETS_DATASET")
+          fi
+          python scripts/kaggle_runner.py "${args[@]}"

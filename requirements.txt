@@ -1,0 +1,4 @@
+# Full stack. CI uses requirements-dev.txt (lite + pytest + ruff).
+-r requirements-lite.txt
+-r requirements-optional.txt
+-r requirements-orchestration.txt

@@ -1,0 +1,42 @@
+{
+  "title": "Luna and the Lantern Forest",
+  "premise": "A curious child learns that courage is choosing kindness even when she is afraid.",
+  "setting": "Whispering forest at dawn",
+  "world": "A magical forest where lanterns bloom like tiny stars",
+  "central_conflict": "Luna must find her friend before dawn closes the forest paths",
+  "lesson_value": "True courage is choosing kindness even when fear is strong",
+  "age_min": 4,
+  "age_max": 8,
+  "language": "en",
+  "characters": [
+    {
+      "name": "Luna",
+      "role": "young explorer",
+      "consistency_token": "[luna_ref: soft oval face, warm brown skin, large hazel eyes, curly chestnut hair, forest-green pinafore dress, cream blouse, brown boots, small brass lantern]",
+      "visual_summary": "a six-year-old girl with a soft oval face, warm brown skin, large hazel eyes, curly chestnut hair, a forest-green pinafore dress over a cream blouse, brown boots, and a small brass lantern",
+      "hair": "curly chestnut hair",
+      "eyes": "large hazel eyes",
+      "outfit": "forest-green pinafore dress, cream blouse, brown boots",
+      "age": "six years old",
+      "species": "human"
+    },
+    {
+      "name": "Pip",
+      "role": "lantern spirit companion",
+      "consistency_token": "[pip_ref: palm-sized round lantern spirit, warm amber glow, translucent moth wings, tiny stick arms, smiling face]",
+      "visual_summary": "a palm-sized round lantern spirit with a warm amber glow, translucent moth wings, tiny stick arms, and a smiling face",
+      "hair": "none",
+      "eyes": "two tiny warm lights",
+      "outfit": "a woven reed belt with a tiny brass buckle",
+      "age": "ancient but childlike",
+      "species": "lantern spirit"
+    }
+  ],
+  "style_bible": {
+    "palette": ["forest green", "warm amber", "cream", "soft brown", "dusk blue"],
+    "line": "gentle hand-inked linework with soft edges",
+    "texture": "watercolour and gouache on cold-press paper",
+    "lighting": "soft golden dawn light with warm lantern glow",
+    "faces": "expressive, rounded, child-friendly faces with clear eyes"
+  }
+}

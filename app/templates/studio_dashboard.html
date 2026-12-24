@@ -1,0 +1,167 @@
+{% extends "studio_base.html" %}
+{% block title %}Dashboard · TaleForge Studio{% endblock %}
+{% block content %}
+<section class="hero-panel">
+  <div>
+    <span class="eyebrow">MOBILE-FIRST STUDIO</span>
+    <h1>من الفكرة إلى كتاب جاهز للطباعة</h1>
+    <p>أدر الكتابة، الصور، مراجعة الصفحات، الجودة، والتصدير من هاتفك. كل شيء يعمل على مشروعك المحلي عبر Tailscale.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#new-book">ابدأ كتاباً · New book</a>
+      {% if projects %}<a class="btn btn-ghost" href="#projects">مشاريعي · Projects</a>{% endif %}
+    </div>
+  </div>
+  <div class="hero-orbit" aria-hidden="true">
+    <div class="orbit-core">TF</div>
+    <span class="orbit-chip chip-a">WRITE</span>
+    <span class="orbit-chip chip-b">ART</span>
+    <span class="orbit-chip chip-c">PRINT</span>
+  </div>
+</section>
+
+<section class="stat-row" aria-label="ملخص">
+  <div class="stat-card"><span>المشاريع</span><strong>{{ projects|length }}</strong></div>
+  <div class="stat-card"><span>الصفحات القصصية</span><strong>24</strong></div>
+  <div class="stat-card"><span>الحماية</span><strong>{{ 'PIN' if pin_enabled else 'Local' }}</strong></div>
+</section>
+
+<section id="quick-uploads" class="card section-card upload-first">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">UPLOAD · ALWAYS AVAILABLE</span>
+      <h2>ارفع القصة أو الصور الآن</h2>
+      <p class="muted">اختر مشروعاً، ثم ارفع قصة/شخصيات، Reference Sheet، صور مشاهد، أو صور LoRA — من أول شاشة.</p>
+    </div>
+  </div>
+  {% if projects %}
+  <label class="field">المشروع الحالي
+    <select data-dashboard-project>
+      {% for item in projects %}<option value="{{ item.id }}">{{ item.title }} · {{ item.language|upper }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="upload-grid quick-upload-grid">
+    <form method="post" enctype="multipart/form-data" class="upload-card" data-dashboard-upload="/studio/api/projects/__ID__/ingest">
+      <strong>قصة + شخصيات</strong>
+      <p class="tiny muted">.txt .md .json .docx أو لصق نص حر.</p>
+      <input type="file" name="file" accept=".txt,.md,.json,.docx">
+      <textarea name="story_text" rows="3" placeholder="أو الصق القصة هنا…"></textarea>
+      <textarea name="characters" rows="2" placeholder="الاسم | الدور | الوصف البصري"></textarea>
+      <label class="field">صور الشخصيات (PNG/JPG/WEBP)
+        <input type="file" name="character_images" accept="image/png,image/jpeg,image/webp" multiple>
+      </label>
+      <input type="text" name="character_names" placeholder="أسماء الصور بالترتيب: Luna, Pip (اختياري)">
+      <button class="btn btn-primary" type="submit">تحليل وتقسيم إلى 24 صفحة</button>
+    </form>
+    <form method="post" enctype="multipart/form-data" class="upload-card" data-dashboard-upload="/studio/api/projects/__ID__/upload">
+      <input type="hidden" name="kind" value="reference">
+      <strong>Reference Sheet</strong>
+      <p class="tiny muted">صورة البطل/الأسلوب المرجعية.</p>
+      <input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/bmp" required>
+      <button class="btn btn-secondary" type="submit">رفع المرجع</button>
+    </form>
+    <form method="post" enctype="multipart/form-data" class="upload-card" data-dashboard-upload="/studio/api/projects/__ID__/upload">
+      <input type="hidden" name="kind" value="art">
+      <strong>صور مشاهد جاهزة</strong>
+      <p class="tiny muted">page_001.png … حسب الصفحة.</p>
+      <input type="file" name="files" accept="image/*" multiple>
+      <button class="btn btn-secondary" type="submit">رفع المشاهد</button>
+    </form>
+    <form method="post" enctype="multipart/form-data" class="upload-card" data-dashboard-upload="/studio/api/projects/__ID__/upload">
+      <input type="hidden" name="kind" value="training">
+      <strong>صور تدريب LoRA</strong>
+      <p class="tiny muted">10–20 صورة للبطل.</p>
+      <input type="file" name="files" accept="image/*" multiple>
+      <button class="btn btn-secondary" type="submit">رفع للتدريب</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="empty-state">أنشئ مشروعاً أولاً من النموذج بالأسفل، ثم عد إلى هنا للرفع الفوري.</div>
+  {% endif %}
+</section>
+
+<section id="new-book" class="card section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">01 · IDEA</span>
+      <h2>كتاب جديد</h2>
+      <p class="muted">املأ الفكرة والشخصيات؛ سيُنشئ النظام idea.json ومخطوطاً فارغاً من 24 صفحة.</p>
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('studio.create_project_form') }}" class="form-grid">
+    <label class="field field-wide">عنوان الكتاب
+      <input name="title" required placeholder="Luna and the Lantern Forest" maxlength="180">
+    </label>
+    <label class="field">العمر من
+      <input name="age_min" type="number" min="0" max="18" value="4">
+    </label>
+    <label class="field">إلى
+      <input name="age_max" type="number" min="0" max="18" value="8">
+    </label>
+    <label class="field">اللغة / الإصدار
+      <select name="language">
+        {% for option in language_options %}<option value="{{ option.code }}" {% if option.code == 'en' %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field">اتجاه القراءة
+      <select name="reading_direction">
+        <option value="ltr">LTR · يسار إلى يمين</option>
+        <option value="rtl">RTL · يمين إلى يسار</option>
+      </select>
+    </label>
+    <label class="field field-wide">الفكرة / Premise
+      <textarea name="premise" rows="3" placeholder="طفلة تكتشف أن الشجاعة اختيار لطيف حتى عندما تخاف."></textarea>
+    </label>
+    <label class="field field-wide">العالم / Setting
+      <input name="setting" placeholder="غابة تهمس عند الفجر">
+    </label>
+    <label class="field field-wide">الصراع المركزي
+      <input name="central_conflict" placeholder="يجب أن تجد صديقها قبل أن تغلق الغابة طرقها">
+    </label>
+    <label class="field field-wide">الشخصيات
+      <textarea name="characters" rows="4" placeholder="Luna | protagonist | فتاة فضولية، شعر بني، فستان أخضر، فانوس نحاسي
+Pip | companion | روح فانوس صغيرة، ضوء كهرماني، أجنحة شفافة"></textarea>
+      <small class="hint">كل سطر: الاسم | الدور | الوصف البصري. يمكنك أيضاً لصق JSON.</small>
+    </label>
+    <div class="form-actions field-wide">
+      <button class="btn btn-secondary" type="button" data-fill-defaults>ملء نموذج جاهز · Fill real defaults</button>
+      <button class="btn btn-primary btn-block-mobile" type="submit">إنشاء المشروع · Create</button>
+    </div>
+  </form>
+</section>
+
+<section id="projects" class="section-card">
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">02 · WORKSPACE</span>
+      <h2>مشاريعي</h2>
+    </div>
+  </div>
+  {% if projects %}
+  <div class="project-grid">
+    {% for item in projects %}
+    <a class="project-card card" href="{{ url_for('studio.project', project_id=item.id) }}">
+      <div class="project-top">
+        <span class="status-pill status-{{ item.status }}">{{ item.status }}</span>
+        <span class="tiny muted">{{ item.pages }} صفحة</span>
+      </div>
+      <h3>{{ item.title }}</h3>
+      <p class="muted">{{ item.language|upper }} · {{ item.art_count }} صورة · {{ 'معتمد' if item.approved else 'بانتظار الاعتماد' }}</p>
+      <span class="card-arrow">فتح مساحة العمل ←</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">لا توجد مشاريع بعد. ابدأ كتاباً من النموذج أعلاه.</div>
+  {% endif %}
+</section>
+
+<section class="card section-card quick-guide">
+  <span class="eyebrow">03 · FLOW</span>
+  <h2>ثلاثة أزرار فقط</h2>
+  <div class="step-grid">
+    <div class="step"><b>1</b><span>اكتب القصة وراجعها<br><small>Gemma 4 ثم تفريغ VRAM</small></span></div>
+    <div class="step"><b>2</b><span>ولّد الصور والأغلفة<br><small>SDXL + Style/Character LoRA</small></span></div>
+    <div class="step"><b>3</b><span>جهّز وصدّر<br><small>PDF/X · EPUB · ZIP على CPU</small></span></div>
+  </div>
+</section>
+{% endblock %}

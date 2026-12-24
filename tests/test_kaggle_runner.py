@@ -1,0 +1,347 @@
+import csv
+import importlib.util
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+from app.services.kaggle_service import KaggleService
+from app.services.market_data_service import MarketDataService
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = importlib.util.spec_from_file_location("kaggle_runner", ROOT / "scripts" / "kaggle_runner.py")
+runner = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+SPEC.loader.exec_module(runner)
+
+KAGGLE_SYNC_SPEC = importlib.util.spec_from_file_location(
+    "kaggle_sync", ROOT / "scripts" / "kaggle_sync.py"
+)
+kaggle_sync = importlib.util.module_from_spec(KAGGLE_SYNC_SPEC)
+assert KAGGLE_SYNC_SPEC.loader is not None
+KAGGLE_SYNC_SPEC.loader.exec_module(kaggle_sync)
+
+
+def test_code_archive_contains_runtime_files_and_no_secrets(tmp_path):
+    target = tmp_path / "taleforge-code.zip"
+    runner._zip_repo(target)
+
+    with zipfile.ZipFile(target) as archive:
+        names = set(archive.namelist())
+
+    assert "app/config.py" in names
+    assert "scripts/produce_full_book.py" in names
+    assert "assets/fonts/Andika-Regular.ttf" in names
+    assert ".env" not in names
+    assert not any("__pycache__" in name for name in names)
+    assert not any(name.startswith("output/") for name in names)
+
+
+def test_kernel_metadata_is_rendered_for_the_runner_user(tmp_path):
+    job_dir = ROOT / "kaggle" / "jobs" / "full-auto"
+    stage, kernel_id = runner._prepare_kernel(
+        tmp_path,
+        job_dir,
+        "tester",
+        "tester/taleforge-code",
+        "",
+        False,
+    )
+
+    assert kernel_id == "tester/taleforge-full-auto"
+    metadata = json.loads((stage / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert metadata["id"] == kernel_id
+    assert metadata["dataset_sources"] == ["tester/taleforge-code"]
+    assert metadata["is_private"] is True
+    source = (stage / "main.py").read_text(encoding="utf-8")
+    assert "JOB_CONFIG = " in source and "'demo': False" in source
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    assert config["demo"] is False
+    assert config["exclude_niches"] == []
+
+
+def test_kernel_config_can_skip_a_market_niche(tmp_path):
+    job_dir = ROOT / "kaggle" / "jobs" / "full-auto"
+    stage, _ = runner._prepare_kernel(
+        tmp_path,
+        job_dir,
+        "tester",
+        "tester/taleforge-code",
+        "",
+        False,
+        story_only=True,
+        exclude_niches=["moving_house", "bedtime_sleep"],
+    )
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    assert config["story_only"] is True
+    assert config["exclude_niches"] == ["moving_house", "bedtime_sleep"]
+
+
+def test_download_output_extracts_the_book_archive(tmp_path, monkeypatch):
+    archive = tmp_path / "taleforge-full-auto-output.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("output/full-auto/manuscript.json", "{}")
+
+    def fake_run(command, env=None, check=True):
+        pattern = command[command.index("--file-pattern") + 1]
+        assert "job_report" in pattern
+        assert "training_report" in pattern
+        assert "weights" in pattern
+
+    monkeypatch.setattr(runner, "_run", fake_run)
+    runner._download_output({}, "tester/kernel", tmp_path)
+    assert (tmp_path / "output" / "full-auto" / "manuscript.json").exists()
+    assert not archive.exists()
+
+
+def test_kernel_unpack_accepts_an_unzipped_dataset(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    dataset = tmp_path / "input" / "taleforge-code"
+    (dataset / "app").mkdir(parents=True)
+    (dataset / "scripts").mkdir()
+    (dataset / "app" / "config.py").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(module, "INPUT", tmp_path / "input")
+    monkeypatch.setattr(module, "REPO", tmp_path / "repo")
+    module.unpack_code()
+    assert (tmp_path / "repo" / "app" / "config.py").exists()
+
+
+def test_wait_for_dataset_waits_until_the_files_are_visible(monkeypatch):
+    calls = []
+
+    class Result:
+        returncode = 0
+        stderr = ""
+        stdout = ""
+
+    def fake_run(command, env=None, check=True):
+        calls.append(command)
+        result = Result()
+        if "status" in command:
+            result.stdout = "ready" if len(calls) >= 2 else "processing"
+        elif "files" in command:
+            result.stdout = "CODE_VERSION 20\ntaleforge-code.zip 100"
+        return result
+
+    monkeypatch.setattr(runner, "_run", fake_run)
+    monkeypatch.setattr(runner.time, "sleep", lambda _seconds: None)
+    runner._wait_for_dataset({}, "tester/taleforge-code", timeout=10, poll=0)
+    assert len(calls) == 3
+
+
+def test_ensure_code_dataset_versions_when_slug_exists(monkeypatch, tmp_path):
+    folder = tmp_path / "code-dataset"
+    folder.mkdir()
+    (folder / "dataset-metadata.json").write_text(
+        json.dumps({"id": "tester/taleforge-code"}), encoding="utf-8"
+    )
+    calls = []
+
+    class Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(command, env=None, check=True):
+        calls.append(command)
+        result = Result()
+        if "create" in command:
+            result.stderr = "Dataset creation error: the slug is already in use"
+        return result
+
+    monkeypatch.setattr(runner, "_run", fake_run)
+    monkeypatch.setattr(runner, "_wait_for_dataset", lambda *args, **kwargs: None)
+    runner._ensure_code_dataset({}, folder)
+    assert any("version" in call for call in calls)
+
+
+def test_kaggle_service_accepts_api_token(monkeypatch):
+    monkeypatch.setenv("KAGGLE_USERNAME", "tester")
+    monkeypatch.setenv("KAGGLE_KEY", "KGAT_test-token")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "")
+    service = KaggleService()
+    assert service.has_env_credentials() is True
+    assert service.build_kaggle_config() == ""
+    assert service.api_token == "KGAT_test-token"
+
+
+def test_kaggle_status_uses_the_real_api_import(monkeypatch):
+    service = KaggleService()
+    monkeypatch.setattr(service, "has_env_credentials", lambda: False)
+    monkeypatch.setattr(service, "has_file_credentials", lambda: False)
+    monkeypatch.setattr(
+        "app.services.kaggle_service.importlib.import_module",
+        lambda _name: (_ for _ in ()).throw(ModuleNotFoundError("No module named 'kaggle.api'")),
+    )
+    status = service.status()
+    assert status["package_installed"] is False
+    assert status["configured"] is False
+    assert "kaggle.api" in status["package_error"]
+    assert service.probe(live=False)["import_ok"] is False
+
+
+def test_kaggle_status_stdout_is_json_even_when_kaggle_prints_a_warning(monkeypatch, capsys):
+    monkeypatch.setattr(KaggleService, "status", lambda self: {"configured": True})
+
+    def probe(self, live=True):
+        print("Warning: Looks like you're using an outdated `kaggle` version")
+        return {"auth_ok": True, "live_ok": True}
+
+    monkeypatch.setattr(KaggleService, "probe", probe)
+    monkeypatch.setattr(sys, "argv", ["kaggle_sync.py", "--status"])
+
+    assert kaggle_sync.main() == 0
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert payload["configured"] is True
+    assert payload["probe"] == {"auth_ok": True, "live_ok": True}
+    assert "outdated" in captured.err
+
+
+def test_kaggle_intake_rows_reflect_parsed_titles(tmp_path, monkeypatch):
+    dataset_dir = tmp_path / "datasets"
+    dataset_dir.mkdir()
+    downloaded = dataset_dir / "books.csv"
+    with downloaded.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["title", "description"])
+        writer.writeheader()
+        writer.writerows(
+            [
+                {"title": f"Bedtime Bear {index}", "description": "a sleepy bear"}
+                for index in range(5)
+            ]
+            + [{"title": "", "description": "metadata row without a title"}]
+        )
+
+    monkeypatch.setattr(KaggleService, "configured", lambda self: True)
+    monkeypatch.setattr(
+        KaggleService,
+        "download_dataset",
+        lambda self, ref, unzip=True: {
+            "dataset": ref,
+            "target": str(dataset_dir),
+            "files": [downloaded.name],
+            "rows": 5,
+        },
+    )
+
+    result = MarketDataService(str(dataset_dir)).sync_from_kaggle(["owner/books"])
+    assert result.rows == 5
+    assert result.files == [str(downloaded)]
+    provenance = json.loads((dataset_dir / "provenance.json").read_text(encoding="utf-8"))
+    assert provenance["rows"] == 5
+
+
+def test_rejected_manuscript_is_recorded_in_production_lessons(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "REPO", tmp_path)
+    monkeypatch.setattr(module, "JOB_STARTED", 0.0)
+    monkeypatch.setattr(
+        "app.services.production_lessons_service.ProductionLessonsService.upload",
+        lambda self: False,
+    )
+    out = tmp_path / "output"
+    out.mkdir()
+    (out / "rejected_manuscript.json").write_text(
+        json.dumps({
+            "title": "The Velvet Blanket Voyage",
+            "pages": [{"page": 1, "text": "Arlo listens..."}],
+            "quality": {
+                "warnings": [
+                    {"code": "incomplete_sentence", "page": 1, "message": "finish it"}
+                ]
+            },
+            "craft": {"score": 73.0},
+        }),
+        encoding="utf-8",
+    )
+
+    module._record_rejected_story(out, {"write_s": 12.5})
+
+    payload = json.loads((tmp_path / "production_lessons.json").read_text(encoding="utf-8"))
+    assert payload["entries"][0]["title"] == "The Velvet Blanket Voyage"
+    assert payload["entries"][0]["warning_counts"]["incomplete_sentence"] == 1
+    assert payload["entries"][0]["craft_score"] == 73.0
+
+
+def test_reference_pack_status_stops_on_unapproved_manifest(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    out = tmp_path / "out"
+    (out / "references").mkdir(parents=True)
+    manifest = {
+        "approved": False,
+        "approval": {"all_characters": False, "close_medium_full": True, "sheet": False},
+    }
+    (out / "references" / "reference_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    approved, reason = module._reference_pack_status(out)
+    assert approved is False
+    assert "all_characters" in reason
+    assert "sheet" in reason
+
+    manifest["approved"] = True
+    (out / "references" / "reference_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    approved, reason = module._reference_pack_status(out)
+    assert approved is True
+
+
+def test_publication_ready_requires_explicit_true(tmp_path):
+    report = tmp_path / "output" / "full-auto" / "release_report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
+    (tmp_path / "job_report.json").write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
+    assert runner._publication_ready(tmp_path) is False
+
+    report.write_text(json.dumps({"publication_ready": True}), encoding="utf-8")
+    assert runner._publication_ready(tmp_path) is True
+
+
+def test_hf_upload_is_skipped_when_gate_failed(tmp_path, monkeypatch):
+    (tmp_path / "job_report.json").write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
+    called = []
+    monkeypatch.setattr(runner, "HfApi", lambda **kwargs: called.append(kwargs), raising=False)
+    assert runner._upload_hf(tmp_path, "owner/repo") is None
+    assert called == []
+
+def test_fetch_only_downloads_without_pushing(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(runner, "_credentials", lambda: ({}, "tester"))
+    monkeypatch.setattr(
+        runner,
+        "_download_output",
+        lambda env, kernel_id, target: calls.append((kernel_id, str(target))),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "kaggle_runner.py",
+            "--fetch-only",
+            "--kernel-id",
+            "tester/taleforge-full-auto",
+            "--download-dir",
+            str(tmp_path),
+        ],
+    )
+    assert runner.main() == 0
+    assert calls == [("tester/taleforge-full-auto", str(tmp_path))]

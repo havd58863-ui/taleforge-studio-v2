@@ -1,0 +1,23 @@
+# Production + CI set: boots the app, writes/edits the book, renders CMYK/PDF-X,
+# wrap cover, RGB screen PDF and EPUB 3 FXL, then runs preflight and pytest.
+# Heavy ML/research/deployment packages live in requirements-optional.txt.
+
+# --- Core web layer ---
+Flask==3.1.0
+Flask-SQLAlchemy==3.1.1
+python-dotenv==1.0.1
+pydantic>=2.10,<3
+gunicorn==22.0.0
+requests==2.32.2
+redis>=8.2.0,<9  # prefect 3.9.9 requires redis>=8.2.0
+
+# --- Typography / multilingual print text ---
+arabic-reshaper==3.0.1
+python-bidi==0.6.12
+pyphen==0.18.1
+
+# --- Images / print / PDF inspection ---
+Pillow==10.4.0
+reportlab==4.2.0
+PyMuPDF>=1.24.10,<3
+numpy==2.1.3
