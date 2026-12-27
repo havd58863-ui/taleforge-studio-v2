@@ -6,20 +6,31 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scripts.verify_upload import local_files
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_ci_runs_ruff_pytest_release_pack_and_completeness():
-    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "ruff check app scripts tests" in text
-    assert "python -m pytest -q" in text
-    assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in text
-    assert "scripts/verify_upload.py --path ." in text
-    assert "ghostscript" in text
-    assert "poppler-utils" in text
-    assert "qpdf" in text
-    assert "quality_gate" in text
-    assert "publication_ready" in text
+def test_ci_uses_the_canonical_verification_gate_and_builds_release_pack():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
+
+    assert "python scripts/verify_local.py --security" in workflow
+    assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in workflow
+    assert "ghostscript" in workflow
+    assert "poppler-utils" in workflow
+    assert "qpdf" in workflow
+    assert "quality_gate" in workflow
+    assert "publication_ready" in workflow
+
+    # The single CI entry point must retain the individual quality checks.
+    assert '"scripts/verify_upload.py"' in verifier
+    assert '"ruff"' in verifier
+    assert '"pytest"' in verifier
+    assert '"mypy orchestration adapter"' in verifier
+    assert 'if args.security:' in verifier
+    assert '"bandit"' in verifier
+    assert '"pip-audit"' in verifier
 
 
 def test_dispatch_automation_workflows_are_scheduled_and_fire_and_forget():
@@ -77,6 +88,15 @@ def test_verify_upload_reports_complete_tree():
     assert result.returncode == 0, result.stderr + result.stdout
     assert "100%" in result.stdout
     assert "COMPLETE" in result.stdout
+
+
+def test_verify_upload_ignores_untracked_files_in_git_checkouts(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "tracked.txt").write_text("tracked", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.txt"], cwd=tmp_path, check=True)
+    (tmp_path / "untracked-runtime.json").write_text("{}", encoding="utf-8")
+
+    assert local_files(tmp_path) == {"tracked.txt"}
 
 
 def test_unified_demo_command_writes_a_release_report(tmp_path):
