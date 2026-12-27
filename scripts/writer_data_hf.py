@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -20,8 +21,8 @@ DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data"
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in __import__("sys").path:
-    __import__("sys").path.insert(0, str(_REPO_ROOT))
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 from app.services.huggingface_revision_service import resolve_hf_revision
 
@@ -135,6 +136,7 @@ def download(args: argparse.Namespace) -> int:
         filename="writer_feedback.jsonl",
         repo_type="dataset",
         token=token,
+        revision=revision,
     )
     target.write_bytes(Path(local).read_bytes())
     print(f"downloaded {target}")
