@@ -17,12 +17,12 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from importlib import import_module
-from urllib.parse import urlsplit
-
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
+
+import requests
 
 DEFAULT_MODEL = "gemma4:31b-it-q4_K_M"
 DEFAULT_MODELS_DIR = Path("/kaggle/temp/ollama_models")
@@ -429,8 +429,7 @@ class OllamaServer:
             if self.process is not None and self.process.poll() is not None:
                 raise RuntimeError(f"ollama serve exited with {self.process.returncode}")
             try:
-                requests = import_module("requests")
-        response = requests.get(f"{base_url}/api/tags", timeout=3)
+                response = requests.get(f"{base_url}/api/tags", timeout=3)
                 if response.status_code == 200:
                     return
             except requests.RequestException as exc:
@@ -439,7 +438,6 @@ class OllamaServer:
         raise TimeoutError(f"ollama did not become ready: {last_error}")
 
     def list_models(self) -> List[str]:
-        requests = import_module("requests")
         response = requests.get(
             f"{self._validated_base_url()}/api/tags",
             timeout=15,
@@ -462,7 +460,6 @@ class OllamaServer:
             )
 
     def unload(self, model: Optional[str] = None, keep_alive: int = 0) -> None:
-        requests = import_module("requests")
         try:
             requests.post(
                 f"{self._validated_base_url()}/api/generate",
