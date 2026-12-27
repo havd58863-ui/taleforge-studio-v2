@@ -163,7 +163,7 @@ def main() -> int:
         # otherwise expands mypy into the entire Flask application and unrelated modules.
         all_passed &= run_check(
             "mypy orchestration adapter",
-            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "--follow-imports=skip", "app/services/prefect_orchestration_service.py"],
+            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "--follow-imports=silent", "app/services/prefect_orchestration_service.py"],
             results,
         )
     else:
@@ -182,6 +182,11 @@ def main() -> int:
         all_passed &= run_check("pytest", pytest_command, results)
 
     if args.security:
+        all_passed &= run_check(
+            "pip dependency consistency",
+            [sys.executable, "-m", "pip", "check"],
+            results,
+        )
         if shutil.which("bandit"):
             all_passed &= run_bandit_audit(results)
         else:
