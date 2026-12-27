@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -77,10 +76,14 @@ def test_application_does_not_invoke_pillow_imagemath_on_uploaded_images():
     for root in (ROOT / "app", ROOT / "scripts"):
         for path in root.rglob("*.py"):
             source = path.read_text(encoding="utf-8")
-            forbidden = re.compile(
-                r"(?:from\\s+PIL\\s+import\\s+ImageMath|import\\s+PIL\\.ImageMath|ImageMath\\.)"
+            forbidden_tokens = (
+                "from PIL import ImageMath",
+                "import PIL.ImageMath",
+                "ImageMath.",
             )
-            assert not forbidden.search(source), f"Review Pillow ImageMath usage: {path}"
+            assert not any(token in source for token in forbidden_tokens), (
+                f"Review Pillow ImageMath usage: {path}"
+            )
 
 
 def test_env_example_documents_the_production_path():
