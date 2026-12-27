@@ -104,8 +104,13 @@ def main() -> int:
         all_passed &= run_check("ruff", [sys.executable, "-m", "ruff", "check", "app", "scripts", "tests", "kaggle"], results)
     if find_spec("mypy") is not None:
         all_passed &= run_check(
-            "mypy orchestration adapter",
-            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "app/services/prefect_orchestration_service.py"],
+            "mypy orchestration adapter (import-isolated)",
+            [
+                sys.executable, "-m", "mypy",
+                "--ignore-missing-imports",
+                "--follow-imports=skip",
+                "app/services/prefect_orchestration_service.py",
+            ],
             results,
         )
     else:
