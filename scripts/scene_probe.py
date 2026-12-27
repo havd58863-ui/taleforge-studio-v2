@@ -40,6 +40,7 @@ def main() -> int:
             "--art-dir", args.art_dir,
             "--out", str(Path(args.art_dir) / "scene_prompts.json"),
             "--reference-manifest", args.reference_manifest,
+            "--allow-pending-reference-for-probe",
             "--max-spreads", "13",
         ]
         for page in pages:
