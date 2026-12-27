@@ -13,13 +13,13 @@ import json
 import shutil
 import traceback
 from datetime import datetime, timezone
-from app.services.reference_manifest_utils import reference_asset_fingerprint
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PIL import Image, ImageDraw, ImageOps
 
 from app.config import strict_production_enabled
+from app.services.reference_manifest_utils import reference_asset_fingerprint
 from app.services.image_engine_service import ImageEngineService
 from app.services.image_prompt_compiler import ImagePromptCompiler
 from app.services.quality_service import QualityService
