@@ -272,9 +272,8 @@ class CharacterReferenceService:
             "characters": manifest_characters,
             "sheet": sheet,
             "training_dir": str(TRAINING_ROOT),
+            "training_copy_requested": bool(copy_to_training),
         }
-        if copy_to_training:
-            self._copy_to_training(manifest_characters)
         (output / "reference_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -285,6 +284,7 @@ class CharacterReferenceService:
         manifest_path: str,
         approved_by: str,
         confirm_visual_review: bool = False,
+        copy_to_training: bool = False,
     ) -> Dict[str, Any]:
         """Record an explicit human review of the exact current reference assets."""
         reviewer = str(approved_by or "").strip()
@@ -348,6 +348,12 @@ class CharacterReferenceService:
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         temporary.replace(path)
+        if copy_to_training:
+            CharacterReferenceService._copy_to_training(manifest.get("characters") or [])
+            manifest["approval"]["training_copy_completed"] = True
+            path.write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         return manifest
 
     @staticmethod
