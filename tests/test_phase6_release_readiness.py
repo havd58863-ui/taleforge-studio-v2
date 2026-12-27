@@ -56,6 +56,13 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     assert "-r requirements-optional.txt" in full
     for required in ("reportlab", "pymupdf", "pillow", "numpy"):
         assert required in lite
+    assert "flask==3.1.3" in lite
+    assert "pillow==13.0.0" in lite
+    assert "python-dotenv==1.2.5" in lite
+    assert "requests==2.33.0" in lite
+    dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").lower()
+    assert "pytest==9.0.3" in dev
+    assert "defusedxml" in lite
 
 
 def test_env_example_documents_the_production_path():
