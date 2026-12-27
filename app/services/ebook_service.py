@@ -14,9 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from xml.etree import ElementTree as ET
-
-from defusedxml import ElementTree as DefusedET
+from defusedxml import ElementTree as ET
 from defusedxml.common import DefusedXmlException
 
 from PIL import Image, ImageDraw, ImageOps
@@ -46,10 +44,10 @@ class EbookValidationError(RuntimeError):
     """Raised when an EPUB 3 Fixed-Layout package fails a normative check."""
 
 
-def _parse_xml(payload: bytes) -> ET.Element:
+def _parse_xml(payload: bytes) -> Any:
     """Parse an EPUB XML member while rejecting DTDs and entity declarations."""
     try:
-        return DefusedET.fromstring(payload)
+        return ET.fromstring(payload)
     except DefusedXmlException as exc:
         raise ET.ParseError(f"unsafe XML rejected: {exc}") from exc
 
@@ -62,7 +60,7 @@ def _namespace(tag: str) -> str:
     return tag[1:].split("}", 1)[0] if tag.startswith("{") else ""
 
 
-def _attr(element: ET.Element, name: str, namespace: str = "") -> str:
+def _attr(element: Any, name: str, namespace: str = "") -> str:
     key = f"{{{namespace}}}{name}" if namespace else name
     return element.attrib.get(key, "")
 
