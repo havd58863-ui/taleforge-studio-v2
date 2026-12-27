@@ -1,6 +1,7 @@
 """Phase 5 gate: EPUB 3 Fixed-Layout and RGB screen PDF."""
 from __future__ import annotations
 
+import io
 import re
 import zipfile
 from pathlib import Path
@@ -16,6 +17,7 @@ from app.services.render_service import RenderService
 import app.services.render_service as render_service_module
 import app.services.vector_service as vector_service_module
 from app.services.vector_service import VectorService
+from app.services.story_ingest_service import StoryIngestError, StoryIngestService
 
 
 def _build_book(tmp_path: Path) -> Tuple[object, List[Dict], List[Optional[str]], str]:
@@ -292,7 +294,9 @@ def test_screen_pdf_cache_hash_is_not_used_for_security(monkeypatch, tmp_path):
         return original(data, usedforsecurity=usedforsecurity)
 
     monkeypatch.setattr(render_service_module.hashlib, "sha1", tracked_sha1)
-    output = RenderService._compressed_screen_image(str(source), tmp_path / "cache", 64, 64)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    output = RenderService._compressed_screen_image(str(source), cache, 64, 64)
     assert Path(output).exists()
     assert observed["usedforsecurity"] is False
 
@@ -311,3 +315,18 @@ def test_numpy_vector_hash_is_not_used_for_security(monkeypatch, tmp_path):
     vector = VectorService()._hash_embed(["TaleForge storybook"])
     assert vector.shape == (1, 384)
     assert observed and all(value is False for value in observed)
+
+
+def test_docx_ingest_rejects_doctype_declarations():
+    payload = io.BytesIO()
+    hostile_document = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE document [<!ENTITY injected "unexpected text">]>'
+        b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        b'<w:body><w:p><w:r><w:t>&injected;</w:t></w:r></w:p></w:body></w:document>'
+    )
+    with zipfile.ZipFile(payload, "w") as archive:
+        archive.writestr("word/document.xml", hostile_document)
+
+    with pytest.raises(StoryIngestError, match="unsafe XML"):
+        StoryIngestService._docx_text(payload.getvalue())
