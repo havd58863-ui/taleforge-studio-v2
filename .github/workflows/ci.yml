@@ -5,6 +5,12 @@ on:
   pull_request:
     branches: [main]
 
+# Cancel superseded runs on the same branch so the latest commit gets the
+# runner capacity and represents the branch's current state.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
