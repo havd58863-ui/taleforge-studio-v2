@@ -13,6 +13,9 @@ from PIL import Image, ImageDraw
 from app.services.book_structure_service import BookStructureService
 from app.services.ebook_service import EbookService, EbookValidationError
 from app.services.render_service import RenderService
+import app.services.render_service as render_service_module
+import app.services.vector_service as vector_service_module
+from app.services.vector_service import VectorService
 
 
 def _build_book(tmp_path: Path) -> Tuple[object, List[Dict], List[Optional[str]], str]:
@@ -248,3 +251,63 @@ def test_screen_pdf_is_rgb_trim_and_fully_embedded(tmp_path):
                 assert ext in {"ttf", "otf"}, fonts
     finally:
         document.close()
+
+
+def test_epub_validator_rejects_doctype_declarations(tmp_path):
+    _structure, pages, images, cover = _build_book(tmp_path)
+    valid = Path(EbookService.create_epub(
+        "Luna and the Lantern Forest",
+        output_path=str(tmp_path / "valid-doctype.epub"),
+        pages=pages,
+        page_images=images,
+        cover_image=cover,
+        strict=False,
+    ))
+    hostile = tmp_path / "hostile-doctype.epub"
+    hostile_container = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE container [<!ENTITY target "OEBPS/content.opf">]>'
+        b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        b'<rootfiles><rootfile full-path="&target;" '
+        b'media-type="application/oebps-package+xml"/></rootfiles></container>'
+    )
+    with zipfile.ZipFile(valid) as source, zipfile.ZipFile(hostile, "w") as target:
+        for item in source.infolist():
+            data = hostile_container if item.filename == "META-INF/container.xml" else source.read(item.filename)
+            target.writestr(item, data)
+
+    report = EbookService.validate_epub_fxl(str(hostile), run_epubcheck=False)
+    assert report["passed"] is False
+    assert any("container.xml is not XML" in error for error in report["errors"])
+
+
+def test_screen_pdf_cache_hash_is_not_used_for_security(monkeypatch, tmp_path):
+    source = tmp_path / "screen-source.png"
+    Image.new("RGB", (32, 24), "#6688AA").save(source)
+    original = render_service_module.hashlib.sha1
+    observed = {}
+
+    def tracked_sha1(data=b"", *, usedforsecurity=True):
+        observed["usedforsecurity"] = usedforsecurity
+        return original(data, usedforsecurity=usedforsecurity)
+
+    monkeypatch.setattr(render_service_module.hashlib, "sha1", tracked_sha1)
+    output = RenderService._compressed_screen_image(str(source), tmp_path / "cache", 64, 64)
+    assert Path(output).exists()
+    assert observed["usedforsecurity"] is False
+
+
+def test_numpy_vector_hash_is_not_used_for_security(monkeypatch, tmp_path):
+    monkeypatch.setenv("VECTOR_DB_PATH", str(tmp_path / "vectors" / "index.faiss"))
+    monkeypatch.setenv("VECTOR_METADATA_PATH", str(tmp_path / "vectors" / "metadata.json"))
+    original = vector_service_module.hashlib.md5
+    observed = []
+
+    def tracked_md5(data=b"", *, usedforsecurity=True):
+        observed.append(usedforsecurity)
+        return original(data, usedforsecurity=usedforsecurity)
+
+    monkeypatch.setattr(vector_service_module.hashlib, "md5", tracked_md5)
+    vector = VectorService()._hash_embed(["TaleForge storybook"])
+    assert vector.shape == (1, 384)
+    assert observed and all(value is False for value in observed)
