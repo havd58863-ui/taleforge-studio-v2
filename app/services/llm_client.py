@@ -168,7 +168,7 @@ class LLMClient:
         if self.provider != "ollama":
             return []
         # nosec B113: the explicit 15-second cap is verified by test_llm_model_list_request_has_a_fixed_timeout.
-        response = requests.get(f"{self.base_url}/api/tags", timeout=min(self.timeout, 15))
+        response = requests.get(f"{self.base_url}/api/tags", timeout=min(self.timeout, 15))  # nosec B113
         response.raise_for_status()
         data = response.json()
         return [
