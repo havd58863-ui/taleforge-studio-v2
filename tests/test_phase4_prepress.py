@@ -203,3 +203,20 @@ def test_isbn_helpers_and_k_only_tic(tmp_path):
     assert len(ink["separation_pages"]) == 2
     assert ink["max_tic_pct"] == pytest.approx(260.0, abs=2.0)
     assert ink["passed"] is False
+
+
+def test_ghostscript_ink_probe_runs_with_safer_mode(monkeypatch, tmp_path):
+    commands = []
+
+    def fake_run(command, **_kwargs):
+        commands.append(list(command))
+        return type("Completed", (), {"stdout": "", "returncode": 0})()
+
+    monkeypatch.setattr("app.services.prepress_service.shutil.which", lambda _name: "/usr/bin/gs")
+    monkeypatch.setattr("app.services.prepress_service.subprocess.run", fake_run)
+
+    report = PrepressService(strict=False).measure_pdf_ink(str(tmp_path / "input.pdf"))
+
+    assert report["available"] is True
+    assert len(commands) == 2
+    assert all("-dSAFER" in command for command in commands)
