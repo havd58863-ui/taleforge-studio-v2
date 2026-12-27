@@ -28,7 +28,8 @@ def test_ci_uses_the_canonical_verification_gate_and_builds_release_pack():
     assert '"scripts/verify_upload.py"' in verifier
     assert '"ruff"' in verifier
     assert '"pytest"' in verifier
-    assert '"mypy orchestration adapter"' in verifier
+    assert '"mypy orchestration adapter (import-isolated)"' in verifier
+    assert '"--follow-imports=skip"' in verifier
     assert 'if args.security:' in verifier
     assert '"bandit"' in verifier
     assert '"pip-audit"' in verifier
