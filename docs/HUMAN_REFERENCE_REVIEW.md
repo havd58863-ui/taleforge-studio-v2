@@ -18,8 +18,7 @@ and the individual close, medium, and full-body views for every character.
 python scripts/approve_references.py \
   --manifest output/full_book/references/reference_manifest.json \
   --reviewer "Reviewer name or role" \
-  --confirm-visual-review \\
-  --copy-to-training
+  --confirm-visual-review
 ```
 
 Generated images are not copied into the LoRA training dataset before approval.
