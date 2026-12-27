@@ -270,7 +270,7 @@ class PrepressService:
             return {"available": False, "reason": "ghostscript not installed", "pages": [], "max_tic_pct": None}
         try:
             cov = subprocess.run(
-                [gs, "-q", "-o", "-", "-sDEVICE=inkcov", str(pdf_path)],
+                [gs, "-q", "-dSAFER", "-o", "-", "-sDEVICE=inkcov", str(pdf_path)],
                 capture_output=True, text=True, timeout=300,
             )
             pages = self._parse_inkcov(cov.stdout)
