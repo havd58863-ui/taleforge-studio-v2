@@ -6,7 +6,7 @@
 
 Exit code 0 = complete, 1 = something is missing.
 
-The expected shape is the source tree only (191 files): generated books in ``output/library``
+The expected shape is a strict source-tree inventory: generated books in ``output/library``
 are git-ignored by design, so they are reported separately instead of counting as missing.
 """
 from __future__ import annotations
@@ -20,16 +20,16 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 227
+EXPECTED_CORE_TOTAL = 231
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
     "scripts": 35,
-    "docs": 12,
+    "docs": 13,
     "assets": 20,
     "tests": 25,
-    ".github": 5,
+    ".github": 8,
     "kaggle": 10,
     "training": 2,
     "(root)": 23,
@@ -42,12 +42,20 @@ VARIABLE_DIRS = {"training"}
 OPTIONAL_DIRS = ("output", "secure_data", "vector_store")
 
 CRITICAL: List[str] = [
-    "AGENTS.md", ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
+    "AGENTS.md",
+    ".agents/skills/brainstorming/SKILL.md",
+    ".agents/skills/test-driven-development/SKILL.md",
+    ".agents/skills/writing-plans/SKILL.md",
+    ".agents/skills/requesting-code-review/SKILL.md",
+    "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
     "requirements-optional.txt", "requirements-orchestration.txt",
     "requirements-ai-eval.txt", "pytest.ini",
     "run_server.py", "wsgi.py", "api_app.py", "database.py", "README-private.md",
+    ".github/copilot-instructions.md", ".github/dependabot.yml",
+    ".github/workflows/codeql.yml",
     ".github/workflows/ci.yml", ".github/workflows/kaggle-full-auto.yml",
     ".github/workflows/train-lora.yml", ".github/workflows/train-writer.yml",
     ".github/workflows/mirror-kaggle-artifacts.yml",
