@@ -160,14 +160,18 @@ class _ReferenceEngine(ImageEngineService):
         )
 
 
-def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path):
+def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path, monkeypatch):
+    training_root = tmp_path / "training"
+    monkeypatch.setattr(
+        "app.services.character_reference_service.TRAINING_ROOT", training_root
+    )
     service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
     manifest_path = tmp_path / "references" / "reference_manifest.json"
     manifest = service.generate(
         _book(),
         str(manifest_path.parent),
         approve=True,
-        copy_to_training=False,
+        copy_to_training=True,
         max_retries=1,
         seed_base=7000,
     )
@@ -184,14 +188,15 @@ def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path):
         }
     assert Path(manifest["sheet"]["path"]).exists()
     assert manifest["sheet"]["quality"]["passed"] is True
-
-
+    assert not training_root.exists(), "unreviewed images must not enter the training set"
 
     approved = service.approve_manifest(
         str(manifest_path),
         approved_by="human-reviewer",
         confirm_visual_review=True,
+        copy_to_training=True,
     )
+    assert list(training_root.rglob("*.png"))
     assert approved["approved"] is True
     assert approved["approval"]["status"] == "approved"
     assert approved["approval"]["approved_by"] == "human-reviewer"
