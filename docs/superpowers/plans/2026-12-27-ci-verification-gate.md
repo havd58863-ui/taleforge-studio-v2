@@ -60,3 +60,13 @@
 - [ ] Verify pip-audit and the complete pytest suite.
 - [ ] Confirm CI reaches and passes demo-pack generation, preflight, EPUB validation, and smoke test.
 - [ ] Self-review the complete branch diff and open a PR; the repository owner performs the merge.
+
+
+## Security decisions recorded during execution
+
+- [x] The two B324 findings were resolved without changing cache or vector hashes by marking those digest calls as non-security uses.
+- [x] Untrusted DOCX and EPUB XML now use defusedxml, with a malicious-DOCX regression test.
+- [x] Hugging Face downloads now resolve repository revisions to immutable commit SHAs.
+- [x] Network URL open sites now validate permitted origins/schemes, and explicitly bounded HTTP requests carry a documented Bandit exception.
+- [x] Bandit retains the full machine-readable report; Medium/High findings block CI, while Low findings are recorded as non-blocking review items.
+- [x] pip-audit has one temporary, explicitly documented exception for Pillow CVE-2026-137940 only. It applies to explicit ImageMath division/modulo on crafted mode-I TIFFs; TaleForge does not use PIL.ImageMath. Remove this exception when upstream Pillow 13.1.0 is available.
