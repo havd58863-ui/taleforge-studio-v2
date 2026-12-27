@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services.page_layout_service import PageLayoutService
 from app.services.quality_service import QualityService
+from app.services.reference_manifest_utils import reference_asset_fingerprint
 
 GATE_KEYS = (
     "kdp_margins",
@@ -115,20 +116,45 @@ class PublicationGateService:
         sheet_quality = sheet.get("quality") or {}
         sheet_path = Path(str(sheet.get("path", "")))
         sheet_ok = bool(sheet_quality.get("passed")) and sheet_path.exists()
-        passed = bool(manifest.get("approved")) and complete and sheet_ok
+        approval = manifest.get("approval") or {}
+        reviewer = str(approval.get("approved_by") or "").strip()
+        approved_state = bool(
+            manifest.get("approved")
+            and approval.get("status") == "approved"
+            and approval.get("method") == "human_review"
+            and approval.get("visual_review_confirmed") is True
+            and reviewer
+        )
+        fingerprint_ok = False
+        fingerprint_error = ""
+        if approved_state and complete and sheet_ok:
+            try:
+                current_fingerprint = reference_asset_fingerprint(manifest)
+                fingerprint_ok = (
+                    current_fingerprint == approval.get("asset_fingerprint")
+                )
+                if not fingerprint_ok:
+                    fingerprint_error = "reviewed reference assets changed after human approval"
+            except ValueError as exc:
+                fingerprint_error = str(exc)
+        passed = approved_state and complete and sheet_ok and fingerprint_ok
         reason = ""
-        if not manifest.get("approved"):
-            reason = "reference pack is not approved"
+        if not manifest.get("approved") or not approved_state:
+            reason = "explicit human approval with reviewer identity is required"
         elif not complete:
             reason = "every character needs passing close, medium and full views"
         elif not sheet_ok:
             reason = "the approved reference sheet is missing or failed its print gate"
+        elif not fingerprint_ok:
+            reason = fingerprint_error or "human approval does not match the current reference assets"
         return {
             "passed": passed,
             "reason": reason,
             "characters": len(characters),
             "sheet": str(sheet_path) if sheet_path else "",
             "sheet_gate": bool(sheet_quality.get("passed")),
+            "approved_by": reviewer or None,
+            "asset_fingerprint_valid": fingerprint_ok,
         }
 
     @staticmethod
