@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.error
@@ -188,6 +189,8 @@ def local_files(root: Path) -> Set[str]:
 
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo or ""):
+        raise ValueError("GitHub repository must be supplied as owner/name")
     headers = {"User-Agent": "taleforge-verify"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -195,7 +198,7 @@ def remote_files(repo: str, token: str = "") -> Set[str]:
         url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
         request = urllib.request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310 - fixed api.github.com HTTPS origin
                 payload = json.loads(response.read())
             return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
         except urllib.error.HTTPError as exc:
