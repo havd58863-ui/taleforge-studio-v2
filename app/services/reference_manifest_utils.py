@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any, Dict, Iterable, Tuple
 
@@ -26,6 +27,22 @@ def reference_asset_paths(manifest: Dict[str, Any]) -> Iterable[Tuple[str, Path]
 def reference_asset_fingerprint(manifest: Dict[str, Any]) -> str:
     """Hash asset labels and file bytes so approval expires on any asset change."""
     digest = hashlib.sha256()
+    identity_context = {
+        "book": manifest.get("book"),
+        "characters": [
+            {
+                "name": character.get("name"),
+                "slug": character.get("slug"),
+                "consistency_token": character.get("consistency_token"),
+                "visual_summary": character.get("visual_summary"),
+            }
+            for character in manifest.get("characters") or []
+        ],
+    }
+    digest.update(
+        json.dumps(identity_context, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    )
+    digest.update(b"\\0")
     count = 0
     for label, path in reference_asset_paths(manifest):
         if not path.is_file():
