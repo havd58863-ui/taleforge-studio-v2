@@ -9,17 +9,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_ci_runs_ruff_pytest_release_pack_and_completeness():
-    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "ruff check app scripts tests" in text
-    assert "python -m pytest -q" in text
-    assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in text
-    assert "scripts/verify_upload.py --path ." in text
-    assert "ghostscript" in text
-    assert "poppler-utils" in text
-    assert "qpdf" in text
-    assert "quality_gate" in text
-    assert "publication_ready" in text
+def test_ci_uses_the_unified_quality_gate_and_preserves_release_checks():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
+    assert "python scripts/verify_local.py --security" in workflow
+    assert '"ruff"' in verifier
+    assert '"pytest"' in verifier
+    assert '["-m", "pytest", "-q"]' in verifier
+    assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in workflow
+    assert "ghostscript" in workflow
+    assert "poppler-utils" in workflow
+    assert "qpdf" in workflow
+    assert "quality_gate" in workflow
+    assert "publication_ready" in workflow
 
 
 def test_dispatch_automation_workflows_are_scheduled_and_fire_and_forget():
@@ -92,7 +94,7 @@ def test_unified_demo_command_writes_a_release_report(tmp_path):
         text=True,
         timeout=300,
     )
-    assert result.returncode == 0, result.stderr + "\n" + result.stdout
+    assert result.returncode == 0, result.stderr + "\\n" + result.stdout
     report = json.loads((out / "release_report.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
     assert report["demo"] is True
