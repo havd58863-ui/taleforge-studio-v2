@@ -115,7 +115,7 @@ class PublicationGateService:
         sheet = manifest.get("sheet") or {}
         sheet_quality = sheet.get("quality") or {}
         sheet_path = Path(str(sheet.get("path", "")))
-        sheet_ok = bool(sheet_quality.get("passed")) and sheet_path.exists()
+        sheet_ok = bool(sheet_quality.get("passed")) and sheet_path.is_file()
         approval = manifest.get("approval") or {}
         reviewer = str(approval.get("approved_by") or "").strip()
         approved_state = bool(
