@@ -81,20 +81,24 @@ def upload(args: argparse.Namespace) -> int:
     remote_files = api.list_repo_files(repo_id=repo, repo_type="dataset")
     if remote_name in remote_files:
         revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
-        cached = hf_hub_download(
-            repo_id=repo,
-            filename=remote_name,
-            repo_type="dataset",
-            token=token,
-            revision=revision,
+        pinned_files = api.list_repo_files(
+            repo_id=repo, repo_type="dataset", revision=revision
         )
-        for line in Path(cached).read_text(encoding="utf-8").splitlines():
-            try:
-                item = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(item, dict):
-                remote.append(item)
+        if remote_name in pinned_files:
+            cached = hf_hub_download(
+                repo_id=repo,
+                filename=remote_name,
+                repo_type="dataset",
+                token=token,
+                revision=revision,
+            )
+            for line in Path(cached).read_text(encoding="utf-8").splitlines():
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    remote.append(item)
     merged: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for item in [*remote, *_load(path)]:
