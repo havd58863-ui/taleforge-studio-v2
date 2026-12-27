@@ -191,6 +191,19 @@ def test_story_ingest_supports_docx_and_json():
     assert "Page one." in json_story and "Page two." in json_story
 
 
+def test_market_data_fetch_rejects_unapproved_network_targets():
+    from app.services.market_data_service import MarketDataService
+
+    for url in (
+        "http://openlibrary.org/search.json",
+        "https://example.com/search.json",
+        "https://openlibrary.org:8443/search.json",
+        "https://user:pass@openlibrary.org/search.json",
+    ):
+        with pytest.raises(ValueError, match="approved HTTPS catalogue host"):
+            MarketDataService._http_json(url)
+
+
 def test_story_ingest_rejects_entity_expansion_in_docx():
     docx = io.BytesIO()
     malicious_xml = (
