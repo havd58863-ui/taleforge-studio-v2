@@ -200,6 +200,19 @@ def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path):
     assert Path(manifest_path).exists()
 
 
+def test_reference_approval_requires_explicit_visual_confirmation(tmp_path):
+    manifest_path = tmp_path / "reference_manifest.json"
+    manifest_path.write_text(
+        json.dumps({"approved": False, "characters": [], "sheet": {}}),
+        encoding="utf-8",
+    )
+    service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
+    with pytest.raises(ValueError, match="explicit visual review confirmation"):
+        service.approve_manifest(
+            str(manifest_path), approved_by="human-reviewer"
+        )
+
+
 def test_reference_approval_rejects_missing_reviewer_identity(tmp_path):
     manifest_path = tmp_path / "reference_manifest.json"
     manifest_path.write_text(
