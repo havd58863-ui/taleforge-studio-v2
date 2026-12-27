@@ -15,9 +15,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
-from xml.etree import ElementTree as ET
-
-from defusedxml import ElementTree as DefusedET
+from defusedxml import ElementTree as ET
 from defusedxml.common import DefusedXmlException
 
 from PIL import Image, ImageDraw, ImageOps
@@ -95,7 +93,7 @@ class StoryIngestService:
         except (KeyError, zipfile.BadZipFile) as exc:
             raise StoryIngestError("the .docx file is not a valid Word document") from exc
         try:
-            root = DefusedET.fromstring(xml)
+            root = ET.fromstring(xml)
         except DefusedXmlException as exc:
             raise StoryIngestError("unsafe XML in .docx document") from exc
         except ET.ParseError as exc:
