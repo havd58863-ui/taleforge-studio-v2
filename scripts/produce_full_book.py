@@ -451,7 +451,7 @@ def _run_main(report: Dict[str, Any]) -> int:
     parser.add_argument("--generate-references", action="store_true",
                         help="generate the character reference pack before scene art")
     parser.add_argument("--approve-references", action="store_true",
-                        help="approve the reference pack only when every measured check passes")
+                        help="request human review; explicit human approval is still required")
     parser.add_argument("--references-dir", help="reuse an existing approved reference pack")
     parser.add_argument("--reference-retries", type=int, default=2)
     parser.add_argument("--reference-seed", type=int, default=7000)
