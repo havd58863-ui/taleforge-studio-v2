@@ -20,11 +20,11 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 233
+EXPECTED_CORE_TOTAL = 235
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
-    "app": 95,
+    "app": 96,
     "scripts": 35,
     "docs": 15,
     "assets": 20,
@@ -32,7 +32,7 @@ EXPECTED_BY_DIR: Dict[str, int] = {
     ".github": 8,
     "kaggle": 10,
     "training": 2,
-    "(root)": 23,
+    "(root)": 24,
 }
 
 # Content folders that may grow after delivery; the expected count is a minimum.
@@ -43,6 +43,8 @@ OPTIONAL_DIRS = ("output", "secure_data", "vector_store")
 
 CRITICAL: List[str] = [
     "AGENTS.md",
+    "hf_revision.py",
+    "app/services/hf_revision.py",
     ".agents/skills/brainstorming/SKILL.md",
     ".agents/skills/test-driven-development/SKILL.md",
     ".agents/skills/writing-plans/SKILL.md",
@@ -146,7 +148,7 @@ FORBIDDEN = [".env", "instance/taleforge.db", "secure_data/datasets/books.csv"]
 
 def _gitignored(name: str) -> bool:
     """Mirror .gitignore so a plain unzipped folder reports the same numbers as a clone."""
-    if name == ".env" or name.endswith((".pyc", ".db", ".zip", ".log")):
+    if name == ".env" or name.endswith((".pyc", ".db", ".zip", ".log")) or name.startswith(".coverage."):
         return True
     for prefix in ("output/", "secure_data/", "vector_store/"):
         if name.startswith(prefix) and not name.endswith("README.txt"):
