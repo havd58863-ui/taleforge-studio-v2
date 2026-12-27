@@ -168,9 +168,9 @@ class LLMClient:
         if self.provider != "ollama":
             return []
         # Explicit bounded timeout; Bandit does not resolve min(self.timeout, 15) as a literal.
-        response = requests.get(
+        response = requests.get(  # nosec B113 - explicit bounded timeout on the next line
             f"{self.base_url}/api/tags", timeout=min(self.timeout, 15)
-        )  # nosec B113
+        )
         response.raise_for_status()
         data = response.json()
         return [
