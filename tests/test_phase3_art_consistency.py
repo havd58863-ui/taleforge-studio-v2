@@ -160,6 +160,26 @@ class _ReferenceEngine(ImageEngineService):
         )
 
 
+def test_unavailable_image_provider_is_a_blocked_reference_gate(tmp_path):
+    class UnavailableEngine(_ReferenceEngine):
+        @property
+        def available(self) -> bool:
+            return False
+
+    service = CharacterReferenceService(engine=UnavailableEngine(), strict=False)
+    manifest = service.generate(
+        _book(),
+        str(tmp_path / "references"),
+        approve=True,
+        copy_to_training=True,
+    )
+
+    assert manifest["approved"] is False
+    assert manifest["approval"]["status"] == "blocked_quality_gate"
+    assert manifest["approval"]["approved_by"] is None
+    assert manifest["training_copy_requested"] is True
+
+
 def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path, monkeypatch):
     training_root = tmp_path / "training"
     monkeypatch.setattr(
