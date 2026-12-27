@@ -16,7 +16,8 @@ def test_ci_uses_the_unified_quality_gate_and_preserves_release_checks():
     assert '"ruff"' in verifier
     assert '"pytest"' in verifier
     assert 'pytest_command = [sys.executable, "-m", "pytest", "-q"]' in verifier
-    assert '"--follow-imports=skip"' in verifier
+    assert '"--follow-imports=silent"' in verifier
+    assert '"--follow-imports=skip"' not in verifier
     assert '"--exit-zero"' in verifier
     assert '"-ll"' in verifier
     assert "docs/SECURITY_BANDIT_TRIAGE.md" in verifier
@@ -70,6 +71,7 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     assert "--ignore-vuln" in verifier
     assert "CVE-2026-137940" in verifier
     assert '"pip-audit"' in verifier
+    assert '"pip", "check"' in verifier
     policy = (ROOT / "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md").read_text(encoding="utf-8")
     assert "CVE-2026-137940" in policy
     assert "no patched release" in " ".join(policy.lower().split())
