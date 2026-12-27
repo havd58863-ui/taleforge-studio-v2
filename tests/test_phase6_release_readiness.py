@@ -72,7 +72,7 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     assert '"pip-audit"' in verifier
     policy = (ROOT / "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md").read_text(encoding="utf-8")
     assert "CVE-2026-137940" in policy
-    assert "no patched release" in policy.lower()
+    assert "no patched release" in " ".join(policy.lower().split())
 
 
 def test_application_does_not_invoke_pillow_imagemath_on_uploaded_images():
