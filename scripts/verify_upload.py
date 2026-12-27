@@ -20,19 +20,19 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 235
+EXPECTED_CORE_TOTAL = 232
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
     "scripts": 35,
-    "docs": 13,
+    "docs": 14,
     "assets": 20,
     "tests": 25,
     ".github": 8,
     "kaggle": 10,
     "training": 2,
-    "(root)": 27,
+    "(root)": 23,
 }
 
 # Content folders that may grow after delivery; the expected count is a minimum.
