@@ -63,6 +63,19 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").lower()
     assert "pytest==9.0.3" in dev
     assert "defusedxml" in lite
+    verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
+    assert "--ignore-vuln" in verifier
+    assert "CVE-2026-137940" in verifier
+    policy = (ROOT / "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md").read_text(encoding="utf-8")
+    assert "CVE-2026-137940" in policy
+    assert "no fixed version" in policy.lower()
+
+
+def test_application_does_not_invoke_pillow_imagemath_on_uploaded_images():
+    for root in (ROOT / "app", ROOT / "scripts"):
+        for path in root.rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            assert "ImageMath" not in source, f"Review Pillow ImageMath exception: {path}"
 
 
 def test_env_example_documents_the_production_path():
