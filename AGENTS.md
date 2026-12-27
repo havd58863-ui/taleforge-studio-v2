@@ -45,3 +45,45 @@ python scripts/verify_upload.py --path .
   `release_report.json.publication_ready=true` means release-ready.
 
 Detailed operational notes live in each skill's `references/guide.md`.
+
+
+## Mandatory engineering workflow
+
+- Before changing a file, read this document and the matching skill under
+  `.agents/skills/`; also read any path-scoped rules that match the file.
+- For a defect or unexpected result, follow
+  `.agents/skills/systematic-debugging/SKILL.md`: reproduce, trace the data
+  flow, compare working paths, and establish the root cause before proposing
+  a fix. Never guess at a fix.
+- For behavior changes, follow
+  `.agents/skills/test-driven-development/SKILL.md`: add a regression test,
+  observe it fail for the expected reason, implement the smallest correction,
+  then run the focused and complete test suites. Configuration-only changes
+  may use configuration validation and GitHub Actions instead.
+- For non-trivial changes, write and maintain a task-by-task plan in
+  `docs/superpowers/plans/` before implementation.
+- Before claiming completion, committing, or opening a pull request, follow
+  `.agents/skills/verification-before-completion/SKILL.md` and obtain fresh
+  verification evidence. Use `python scripts/verify_local.py --security`
+  when the development dependencies and network access are available.
+- Before merging, follow
+  `.agents/skills/requesting-code-review/SKILL.md`: inspect the complete
+  diff, automated checks, security findings, and the review checklist. Never
+  claim that a separate reviewer or agent ran unless an actual reviewer tool
+  was invoked.
+- Make repository changes on a dedicated feature branch and submit a pull
+  request. Do not push implementation changes directly to `main`.
+- Do not weaken tests, lint rules, security checks, editorial gates, or
+  publication gates merely to obtain a green workflow.
+
+## Engineering skills
+
+- [Brainstorming and design](.agents/skills/brainstorming/SKILL.md)
+- [Test-driven development](.agents/skills/test-driven-development/SKILL.md)
+- [Implementation planning](.agents/skills/writing-plans/SKILL.md)
+- [Code review](.agents/skills/requesting-code-review/SKILL.md)
+- [Systematic debugging](.agents/skills/systematic-debugging/SKILL.md)
+- [Verification before completion](.agents/skills/verification-before-completion/SKILL.md)
+
+The project-specific TaleForge pipeline and art-direction skills remain
+mandatory for their respective production areas.

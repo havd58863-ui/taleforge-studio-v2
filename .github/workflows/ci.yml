@@ -2,15 +2,8 @@ name: CI
 
 on:
   push:
-    paths-ignore:
-      - "**/*.md"
-      - ".agents/**"
-      - "docs/**"
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - ".agents/**"
-      - "docs/**"
+    branches: [main]
 
 permissions:
   contents: read
@@ -18,7 +11,7 @@ permissions:
 jobs:
   release-readiness:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       APP_ENV: development
       STRICT_PRODUCTION: "false"
@@ -61,11 +54,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Ruff
-        run: ruff check app scripts tests
-
-      - name: Unit and integration tests (Phase 1-8)
-        run: python -m pytest -q
+      - name: Full local quality and security verification
+        run: python scripts/verify_local.py --security
 
       - name: Build the complete commercial pack
         run: python scripts/produce_full_book.py --demo --no-llm --out output/ci
@@ -91,18 +81,16 @@ jobs:
           print("CI reports: PASS")
           PY
 
-      - name: Verify repository completeness
-        run: python scripts/verify_upload.py --path .
-
       - name: End-to-end smoke test
         run: python scripts/smoke_test.py
 
-      - name: Upload release evidence
+      - name: Upload release and verification evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: release-evidence
           path: |
+            output/verification/local_verification.json
             output/ci/release_report.json
             output/ci/epub_validation.json
           if-no-files-found: warn
