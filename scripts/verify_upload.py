@@ -14,9 +14,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
-import urllib.error
-import urllib.request
+
+import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
@@ -179,20 +180,19 @@ def local_files(root: Path) -> Set[str]:
 
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise SystemExit("repository must use the owner/repository form")
     headers = {"User-Agent": "taleforge-verify"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     for branch in ("main", "master"):
         url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
-        request = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read())
-            return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                continue
-            raise
+        response = requests.get(url, headers=headers, timeout=30)
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
     raise SystemExit(
         "GitHub returned 404 for this repository.\n"
         "Either it is private (add GITHUB_TOKEN and retry) or nothing was pushed yet."
