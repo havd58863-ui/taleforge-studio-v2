@@ -1,11 +1,11 @@
 """Professional character reference packs.
 
 The pack is the production identity anchor: four close-up, four waist-up and
-four full-body variants per character, generated from one approved close-up with
-IP-Adapter, measured by the print gate, then composited into a clean reference
-sheet. The sheet feeds scene generation; the individual views feed LoRA
-training (the trainer requires at least ten images). Nothing is marked approved
-until every view and the sheet pass.
+four full-body variants per character, generated from an author-provided or first passing close-up with IP-Adapter,
+measured by the print gate, then composited into a clean reference sheet. The
+sheet feeds scene generation; the individual views feed LoRA training only after
+an explicit human review (the trainer requires at least ten images). Automated
+quality checks never substitute for that review.
 """
 from __future__ import annotations
 
