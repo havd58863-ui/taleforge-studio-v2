@@ -20,13 +20,13 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 232
+EXPECTED_CORE_TOTAL = 233
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
     "scripts": 35,
-    "docs": 14,
+    "docs": 15,
     "assets": 20,
     "tests": 25,
     ".github": 8,
@@ -48,6 +48,7 @@ CRITICAL: List[str] = [
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
