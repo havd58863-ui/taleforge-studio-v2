@@ -118,8 +118,18 @@ class CharacterReferenceService:
                 "book": book.get("title"),
                 "approved": False,
                 "reason": message,
+                "approval": {
+                    "status": "blocked_quality_gate",
+                    "requested": bool(approve),
+                    "approved_by": None,
+                    "approved_at": None,
+                    "method": None,
+                    "asset_fingerprint": None,
+                },
                 "characters": [],
                 "sheet": None,
+                "training_dir": str(TRAINING_ROOT),
+                "training_copy_requested": bool(copy_to_training),
             }
 
         seen: Dict[str, str] = {}
