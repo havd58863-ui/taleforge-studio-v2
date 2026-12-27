@@ -15,7 +15,8 @@ def test_ci_uses_the_unified_quality_gate_and_preserves_release_checks():
     assert "python scripts/verify_local.py --security" in workflow
     assert '"ruff"' in verifier
     assert '"pytest"' in verifier
-    assert '["-m", "pytest", "-q"]' in verifier
+    assert 'pytest_command = [sys.executable, "-m", "pytest", "-q"]' in verifier
+    assert '"--follow-imports=skip"' in verifier
     assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in workflow
     assert "ghostscript" in workflow
     assert "poppler-utils" in workflow
