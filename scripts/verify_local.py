@@ -108,6 +108,11 @@ def run_bandit_audit(results: List[Dict[str, object]]) -> bool:
         return False
 
     results.append({
+        "name": "bandit severity policy",
+        "status": "DOCUMENTED",
+        "policy": "docs/SECURITY_BANDIT_TRIAGE.md",
+    })
+    results.append({
         "name": "bandit full report",
         "status": "REPORT",
         "report": str(report_path.relative_to(ROOT)),
