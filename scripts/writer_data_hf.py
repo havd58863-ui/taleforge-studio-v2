@@ -65,9 +65,6 @@ def upload(args: argparse.Namespace) -> int:
     api = HfApi(token=token)
     repo = args.repo or DEFAULT_REPO
     api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
-    revision = resolve_hf_revision(
-        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset", api=api
-    )
     if args.raw:
         api.upload_file(
             path_or_fileobj=str(path),
@@ -78,6 +75,9 @@ def upload(args: argparse.Namespace) -> int:
         )
         print(f"uploaded {path} to {repo}/{args.path_in_repo or path.name}")
         return 0
+    revision = resolve_hf_revision(
+        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset", api=api
+    )
     remote: List[Dict[str, Any]] = []
     try:
         cached = hf_hub_download(
