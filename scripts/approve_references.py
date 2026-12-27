@@ -28,6 +28,11 @@ def main() -> int:
         required=True,
         help="confirm that every character view and the labeled sheet were visually inspected",
     )
+    parser.add_argument(
+        "--copy-to-training",
+        action="store_true",
+        help="copy approved reference views into the character training dataset",
+    )
     args = parser.parse_args()
 
     try:
@@ -35,6 +40,7 @@ def main() -> int:
             args.manifest,
             approved_by=args.reviewer,
             confirm_visual_review=args.confirm_visual_review,
+            copy_to_training=args.copy_to_training,
         )
     except (OSError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
