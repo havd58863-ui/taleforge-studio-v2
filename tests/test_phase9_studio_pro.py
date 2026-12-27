@@ -19,7 +19,7 @@ from app.services.market_research_service import MarketResearchService
 from app.services.metadata_service import MetadataService
 from app.services.page_layout_service import KDP_BLEED_MM, KDP_MIN_GUTTER_MM, PageLayoutService
 from app.services.render_service import RenderService
-from app.services.story_ingest_service import StoryIngestService
+from app.services.story_ingest_service import StoryIngestError, StoryIngestService
 from app.services.studio_service import StudioService, StudioError
 
 
@@ -170,6 +170,21 @@ def test_story_ingest_supports_docx_and_json():
         "story.json", b'{"pages":[{"text":"Page one."},{"text":"Page two."}]}'
     )
     assert "Page one." in json_story and "Page two." in json_story
+
+
+def test_story_ingest_rejects_entity_expansion_in_docx():
+    docx = io.BytesIO()
+    malicious_xml = (
+        '<?xml version="1.0"?>'
+        '<!DOCTYPE w:document [<!ENTITY secret "unexpected entity expansion">]>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:body><w:p><w:r><w:t>&secret;</w:t></w:r></w:p></w:body></w:document>'
+    )
+    with zipfile.ZipFile(docx, "w") as archive:
+        archive.writestr("word/document.xml", malicious_xml)
+
+    with pytest.raises(StoryIngestError, match="unsafe XML"):
+        StoryIngestService.extract_text("malicious.docx", docx.getvalue())
 
 
 def test_full_auto_runs_in_order_unloads_ollama_and_reports_progress(app, project, monkeypatch):
