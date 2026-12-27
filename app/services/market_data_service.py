@@ -248,8 +248,14 @@ class MarketDataService:
     def _http_json(url: str, timeout: int = 45, retries: int = 3) -> Dict[str, Any]:
         parsed = urllib.parse.urlsplit(url)
         allowed_hosts = {"openlibrary.org", "www.googleapis.com"}
-        if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
-            raise ValueError("market data URL must use an approved HTTPS catalogue host")
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname not in allowed_hosts
+            or parsed.port not in (None, 443)
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError("market data URL must use an approved HTTPS catalogue host on port 443")
         last: Optional[Exception] = None
         for attempt in range(retries):
             try:
