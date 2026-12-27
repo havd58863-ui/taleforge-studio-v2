@@ -5,22 +5,21 @@ manifests next to its model store, so the runtime builds a writable tree under
 ``/kaggle/temp``: manifests are copied, blobs are symlinked back to the shelf.
 This avoids both read-only write failures and an 8 GB re-download on every run.
 
-The runtime is deliberately small and dependency-free (stdlib only) so it can
-start before the application's Python dependencies are installed.
+The runtime keeps its filesystem/process layer on the standard library. Its
+HTTP calls use the project's required Requests dependency.
 """
 from __future__ import annotations
 
 import gc
-import json
 import os
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import time
+from importlib import import_module
 from urllib.parse import urlsplit
 
-import requests
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -430,7 +429,8 @@ class OllamaServer:
             if self.process is not None and self.process.poll() is not None:
                 raise RuntimeError(f"ollama serve exited with {self.process.returncode}")
             try:
-                response = requests.get(f"{base_url}/api/tags", timeout=3)
+                requests = import_module("requests")
+        response = requests.get(f"{base_url}/api/tags", timeout=3)
                 if response.status_code == 200:
                     return
             except requests.RequestException as exc:
@@ -439,6 +439,7 @@ class OllamaServer:
         raise TimeoutError(f"ollama did not become ready: {last_error}")
 
     def list_models(self) -> List[str]:
+        requests = import_module("requests")
         response = requests.get(
             f"{self._validated_base_url()}/api/tags",
             timeout=15,
@@ -461,6 +462,7 @@ class OllamaServer:
             )
 
     def unload(self, model: Optional[str] = None, keep_alive: int = 0) -> None:
+        requests = import_module("requests")
         try:
             requests.post(
                 f"{self._validated_base_url()}/api/generate",
