@@ -16,7 +16,15 @@ import argparse
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from app.services.huggingface_revision_service import resolve_hf_revision
 
 
 def _api(token: str):
@@ -92,6 +100,7 @@ def download(args: argparse.Namespace) -> int:
         raise SystemExit("HF_TOKEN is required")
     api = _api(token)
     repo = _repo_id(api, args.repo)
+    revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     try:
@@ -103,6 +112,7 @@ def download(args: argparse.Namespace) -> int:
         repo_type="dataset",
         local_dir=str(out),
         token=token,
+        revision=revision,
         allow_patterns=args.allow_patterns or None,
     )
     print(f"downloaded reference pack: {out}")
@@ -121,7 +131,8 @@ def download_latest(args: argparse.Namespace) -> int:
         if not user:
             raise SystemExit("could not determine the Hugging Face user")
         repo = os.getenv("HF_REFERENCES_REPO", "").strip() or f"{user}/taleforge-references"
-    files = api.list_repo_files(repo_id=repo, repo_type="dataset")
+    revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
+    files = api.list_repo_files(repo_id=repo, repo_type="dataset", revision=revision)
     manifests = sorted(name for name in files if name.endswith("reference_manifest.json"))
     if not manifests:
         raise SystemExit(f"no reference_manifest.json found in {repo}")
@@ -138,6 +149,7 @@ def download_latest(args: argparse.Namespace) -> int:
             filename=manifest_name,
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         try:
             candidate = json.loads(Path(local).read_text(encoding="utf-8"))
@@ -175,6 +187,7 @@ def download_latest(args: argparse.Namespace) -> int:
             filename=name,
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         relative = name[len(prefix):]
         target = out / relative
@@ -219,6 +232,7 @@ def download_style(args: argparse.Namespace) -> int:
             filename=report_name,
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         try:
             payload = json.loads(Path(local).read_text(encoding="utf-8"))
@@ -246,6 +260,7 @@ def download_style(args: argparse.Namespace) -> int:
             filename=name,
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         relative = name[len(prefix) + 1:]
         target = out / relative
