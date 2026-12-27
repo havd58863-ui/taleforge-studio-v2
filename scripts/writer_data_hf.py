@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import tempfile
+from importlib import import_module
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from hf_revision import resolve_hf_revision
+resolve_hf_revision = import_module("hf_revision").resolve_hf_revision
 
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
 
