@@ -17,6 +17,8 @@ DEFAULT_PATH = Path(
     os.getenv("TALEFORGE_WRITER_FEEDBACK_PATH", "data/writer_feedback.jsonl")
 )
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
+
+from app.services.huggingface_revision_service import resolve_hf_revision
 THINKING_RE = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.I | re.S)
 
 
