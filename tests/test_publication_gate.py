@@ -121,6 +121,7 @@ def test_gate_blocks_when_reference_sheet_is_missing(tmp_path):
 
 def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
     character_dir = tmp_path / "reference_assets"
+    character_dir.mkdir(parents=True, exist_ok=True)
     images = {"close": [], "medium": [], "full": []}
     for view in images:
         image_path = character_dir / f"{view}.png"
