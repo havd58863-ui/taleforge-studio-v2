@@ -20,13 +20,13 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 231
+EXPECTED_CORE_TOTAL = 232
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
     "scripts": 35,
-    "docs": 13,
+    "docs": 14,
     "assets": 20,
     "tests": 25,
     ".github": 8,
@@ -48,6 +48,7 @@ CRITICAL: List[str] = [
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    "docs/superpowers/plans/2026-12-27-ci-verification-gate.md",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
@@ -154,15 +155,24 @@ def _gitignored(name: str) -> bool:
 
 
 def local_files(root: Path) -> Set[str]:
-    try:
-        result = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-            cwd=str(root), capture_output=True, text=True, timeout=60,
-        )
-        if result.returncode == 0 and result.stdout.strip():
+    """List tracked files in Git checkouts; scan the folder only outside Git.
+
+    Temporary files created by pytest, local reports, or an editor are not part
+    of the repository source inventory and must not change the completeness
+    score of a clean checkout.
+    """
+    git_executable = shutil.which("git")
+    if git_executable:
+        try:
+            result = subprocess.run(
+                [git_executable, "ls-files", "--cached"],
+                cwd=str(root), capture_output=True, text=True, timeout=60,
+            )
+        except (OSError, subprocess.SubprocessError):
+            result = None
+        if result is not None and result.returncode == 0:
             return {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    except Exception:
-        pass
+
     skip = {"__pycache__", ".git", ".pytest_cache", ".venv", "node_modules", ".mypy_cache", "instance"}
     files: Set[str] = set()
     for path in root.rglob("*"):
