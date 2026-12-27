@@ -212,7 +212,8 @@ def download_style(args: argparse.Namespace) -> int:
         if not user:
             raise SystemExit("could not determine the Hugging Face user")
         repo = os.getenv("HF_REPO_ID", "").strip() or f"{user}/taleforge-outputs"
-    files = api.list_repo_files(repo_id=repo, repo_type="dataset")
+    revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
+    files = api.list_repo_files(repo_id=repo, repo_type="dataset", revision=revision)
     reports = sorted(
         name for name in files
         if name.endswith("/release_report.json")
