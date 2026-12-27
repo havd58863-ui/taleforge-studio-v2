@@ -50,6 +50,7 @@ import requests
 from PIL import Image, ImageFilter, ImageOps
 
 from app.config import strict_production_enabled
+from app.services.huggingface_revision_service import resolve_hf_revision
 
 
 class QualityGateError(RuntimeError):
@@ -1267,15 +1268,23 @@ class ImageEngineService:
                     "IP-Adapter needs transformers with CLIPVisionModelWithProjection"
                 ) from exc
             adapter_subfolder, encoder_subfolder = self._ip_adapter_paths(self.ip_adapter)
+            adapter_revision = None
+            if not Path(self.ip_adapter).exists():
+                adapter_revision = resolve_hf_revision(
+                    self.ip_adapter, repo_type="model", token=os.getenv("HF_TOKEN")
+                )
             adapter_kwargs: Dict[str, Any] = {"image_encoder_folder": None}
             if adapter_subfolder:
                 adapter_kwargs["subfolder"] = adapter_subfolder
             if self.ip_adapter_weights:
                 adapter_kwargs["weight_name"] = self.ip_adapter_weights
+            if adapter_revision:
+                adapter_kwargs["revision"] = adapter_revision
             pipe.load_ip_adapter(self.ip_adapter, **adapter_kwargs)
             image_encoder = CLIPVisionModelWithProjection.from_pretrained(
                 self.ip_adapter,
                 subfolder=encoder_subfolder,
+                revision=adapter_revision,
                 torch_dtype=dtype,
             )
             pipe.register_modules(
