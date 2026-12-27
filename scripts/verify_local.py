@@ -132,7 +132,21 @@ def main() -> int:
             results.append({"name": "bandit", "status": "MISSING"})
             all_passed = False
         if shutil.which("pip-audit"):
-            all_passed &= run_check("pip-audit", ["pip-audit"], results)
+            results.append({
+                "name": "pip-audit scoped exception CVE-2026-137940",
+                "status": "ACCEPTED_RISK",
+                "reason": "No patched Pillow release; ImageMath is not used by app/scripts. See docs/SECURITY_DEPENDENCY_EXCEPTIONS.md.",
+            })
+            print(
+                "[VERIFY] pip-audit: excluding only CVE-2026-137940 under "
+                "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md",
+                flush=True,
+            )
+            all_passed &= run_check(
+                "pip-audit",
+                ["pip-audit", "--ignore-vuln", "CVE-2026-137940"],
+                results,
+            )
         else:
             results.append({"name": "pip-audit", "status": "MISSING"})
             all_passed = False
