@@ -641,6 +641,9 @@ def test_diffusers_controlnet_and_base_model_use_immutable_revisions(monkeypatch
         def set_progress_bar_config(self, **kwargs):
             calls["progress"] = kwargs
 
+        def load_lora_weights(self, lora, **kwargs):
+            calls.setdefault("loras", []).append((lora, kwargs))
+
     pipe = FakePipe()
 
     class FakeControlNet:
