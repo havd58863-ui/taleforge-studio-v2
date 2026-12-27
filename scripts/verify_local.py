@@ -103,9 +103,11 @@ def main() -> int:
     if "ruff" not in missing:
         all_passed &= run_check("ruff", [sys.executable, "-m", "ruff", "check", "app", "scripts", "tests", "kaggle"], results)
     if find_spec("mypy") is not None:
+        # Keep this check at the orchestration adapter boundary. Importing app/__init__.py
+        # otherwise expands mypy into the entire Flask application and unrelated modules.
         all_passed &= run_check(
             "mypy orchestration adapter",
-            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "app/services/prefect_orchestration_service.py"],
+            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "--follow-imports=skip", "app/services/prefect_orchestration_service.py"],
             results,
         )
     else:
