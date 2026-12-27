@@ -95,7 +95,7 @@ def test_prefect_health_probe_uses_http_client_with_timeout(monkeypatch):
 
     monkeypatch.setenv("PREFECT_API_URL", "https://prefect.example.test/api")
     monkeypatch.setattr(requests, "get", fake_get)
-    assert PrefectOrchestrationService._prefect_available() is True
+    assert PrefectOrchestrationService._prefect_api_reachable("https://prefect.example.test/api") is True
     assert seen["url"] == "https://prefect.example.test/api/health"
     assert seen["timeout"] == 1.5
 
@@ -105,6 +105,25 @@ def test_prefect_health_probe_rejects_non_http_url(monkeypatch):
     monkeypatch.setattr(
         requests, "get",
         lambda *args, **kwargs: pytest.fail("invalid Prefect URL must not reach HTTP client"),
+    )
+    assert PrefectOrchestrationService._prefect_api_reachable("file:///etc/passwd") is False
+
+
+def test_prefect_availability_reads_saved_profile_api_url(monkeypatch):
+    from types import SimpleNamespace
+
+    import prefect.settings
+
+    monkeypatch.delenv("PREFECT_API_URL", raising=False)
+    monkeypatch.setattr(
+        prefect.settings,
+        "PREFECT_API_URL",
+        SimpleNamespace(value=lambda: "https://prefect.example.test/api"),
+    )
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
     )
     assert PrefectOrchestrationService._prefect_available() is False
 
