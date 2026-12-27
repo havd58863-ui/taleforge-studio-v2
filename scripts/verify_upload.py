@@ -20,13 +20,13 @@ from typing import Dict, List, Set
 
 import requests
 
-EXPECTED_CORE_TOTAL = 237
+EXPECTED_CORE_TOTAL = 240
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
-    "app": 96,
-    "scripts": 35,
-    "docs": 16,
+    "app": 97,
+    "scripts": 36,
+    "docs": 17,
     "assets": 20,
     "tests": 26,
     ".github": 8,
