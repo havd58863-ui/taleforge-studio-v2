@@ -510,6 +510,16 @@ def test_wrap_cover_renders_with_front_and_back_art(tmp_path):
 
 def test_ip_adapter_uses_vit_h_image_encoder(monkeypatch):
     import types
+    import app.services.image_engine_service as image_engine_module
+
+    # This unit test isolates the Diffusers adapter and must not make a live
+    # Hugging Face request. The resolver itself has a separate fake-API test.
+    pinned_sha = "a" * 40
+    monkeypatch.setattr(
+        image_engine_module,
+        "resolve_hf_revision",
+        lambda *args, **kwargs: pinned_sha,
+    )
 
     calls = {}
 
@@ -589,6 +599,8 @@ def test_ip_adapter_uses_vit_h_image_encoder(monkeypatch):
     assert calls["adapter_kwargs"]["subfolder"] == "sdxl_models"
     assert calls["adapter_kwargs"]["weight_name"] == "ip-adapter-plus_sdxl_vit-h.safetensors"
     assert calls["adapter_kwargs"]["image_encoder_folder"] is None
+    assert calls["adapter_kwargs"]["revision"] == pinned_sha
+    assert calls["vision"][1]["revision"] == pinned_sha
     assert calls["vision"][1]["subfolder"] == "models/image_encoder"
     assert calls["vision"][1]["torch_dtype"] is fake_torch.float16
     assert calls["registered"]["image_encoder"] == "vit-h-encoder"
