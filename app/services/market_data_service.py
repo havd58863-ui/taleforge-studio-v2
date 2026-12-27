@@ -22,14 +22,13 @@ import json
 import os
 import time
 import urllib.parse
-from urllib.parse import urlsplit
-
-import requests
-import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
+
+import requests
 
 USER_AGENT = "TaleForgeStudio/1.0 (children's book market research; contact: owner)"
 
