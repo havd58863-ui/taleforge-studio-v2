@@ -1,6 +1,8 @@
 """Regression tests for external HTTP transport boundaries."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import requests
 
@@ -65,15 +67,15 @@ def test_ollama_server_lists_models_via_validated_http_client(monkeypatch):
         return _Response({"models": [{"name": "gemma4:31b"}]})
 
     monkeypatch.setattr(requests, "get", fake_get)
-    server = OllamaServer(binary=__import__("pathlib").Path("/tmp/ollama"), models_dir=__import__("pathlib").Path("/tmp/models"))
+    server = OllamaServer(binary=Path("/tmp/ollama"), models_dir=Path("/tmp/models"))
     assert server.list_models() == ["gemma4:31b"]
     assert seen == {"url": "http://127.0.0.1:11434/api/tags", "timeout": 15}
 
 
 def test_ollama_server_rejects_unsafe_host_before_network(monkeypatch):
     server = OllamaServer(
-        binary=__import__("pathlib").Path("/tmp/ollama"),
-        models_dir=__import__("pathlib").Path("/tmp/models"),
+        binary=Path("/tmp/ollama"),
+        models_dir=Path("/tmp/models"),
         host="file:///etc/passwd",
     )
     monkeypatch.setattr(
