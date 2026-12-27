@@ -256,32 +256,43 @@ def test_screen_pdf_is_rgb_trim_and_fully_embedded(tmp_path):
         document.close()
 
 
-def test_epub_validator_rejects_doctype_declarations(tmp_path):
+@pytest.mark.parametrize("target_kind", ["container", "package", "nav", "page"])
+def test_epub_validator_rejects_doctype_declarations(tmp_path, target_kind):
     _structure, pages, images, cover = _build_book(tmp_path)
     valid = Path(EbookService.create_epub(
         "Luna and the Lantern Forest",
-        output_path=str(tmp_path / "valid-doctype.epub"),
+        output_path=str(tmp_path / f"valid-doctype-{target_kind}.epub"),
         pages=pages,
         page_images=images,
         cover_image=cover,
         strict=False,
     ))
-    hostile = tmp_path / "hostile-doctype.epub"
-    hostile_container = (
-        b'<?xml version="1.0"?>'
-        b'<!DOCTYPE container [<!ENTITY target "OEBPS/content.opf">]>'
-        b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-        b'<rootfiles><rootfile full-path="&target;" '
-        b'media-type="application/oebps-package+xml"/></rootfiles></container>'
-    )
-    with zipfile.ZipFile(valid) as source, zipfile.ZipFile(hostile, "w") as target:
-        for item in source.infolist():
-            data = hostile_container if item.filename == "META-INF/container.xml" else source.read(item.filename)
-            target.writestr(item, data)
+    hostile = tmp_path / f"hostile-doctype-{target_kind}.epub"
+    with zipfile.ZipFile(valid) as source:
+        names = source.namelist()
+        targets = {
+            "container": "META-INF/container.xml",
+            "package": "OEBPS/content.opf",
+            "nav": "OEBPS/nav.xhtml",
+            "page": next(
+                name for name in names
+                if name.endswith(".xhtml") and name != "OEBPS/nav.xhtml"
+            ),
+        }
+        member = targets[target_kind]
+        hostile_xml = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE root [<!ENTITY injected "forbidden">]>'
+            b'<root>&injected;</root>'
+        )
+        with zipfile.ZipFile(hostile, "w") as target:
+            for item in source.infolist():
+                data = hostile_xml if item.filename == member else source.read(item.filename)
+                target.writestr(item, data)
 
     report = EbookService.validate_epub_fxl(str(hostile), run_epubcheck=False)
     assert report["passed"] is False
-    assert any("container.xml is not XML" in error for error in report["errors"])
+    assert any("unsafe XML rejected" in error for error in report["errors"])
 
 
 def test_screen_pdf_cache_hash_is_not_used_for_security(monkeypatch, tmp_path):
@@ -353,3 +364,30 @@ def test_huggingface_revision_uses_development_default_when_not_strict(monkeypat
     monkeypatch.setenv("STRICT_PRODUCTION", "false")
     monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
     assert resolve_hf_revision("TALEFORGE_TEST_REVISION") == "main"
+
+
+def test_huggingface_revision_resolves_latest_commit_once_in_strict_mode(monkeypatch):
+    commit = "b" * 40
+
+    class _RepoInfo:
+        sha = commit
+
+    class _Api:
+        def __init__(self):
+            self.kwargs = None
+
+        def repo_info(self, **kwargs):
+            self.kwargs = kwargs
+            return _RepoInfo()
+
+    api = _Api()
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
+    resolved = resolve_hf_revision(
+        "TALEFORGE_TEST_REVISION",
+        repo_id="org/private-data",
+        repo_type="dataset",
+        api=api,
+    )
+    assert resolved == commit
+    assert api.kwargs == {"repo_id": "org/private-data", "repo_type": "dataset"}
