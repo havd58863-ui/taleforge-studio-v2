@@ -20,6 +20,7 @@ from app.services.metadata_service import MetadataService
 from app.services.page_layout_service import KDP_BLEED_MM, KDP_MIN_GUTTER_MM, PageLayoutService
 from app.services.render_service import RenderService
 from app.services.story_ingest_service import StoryIngestError, StoryIngestService
+from app.services.huggingface_revision_service import resolve_hf_revision
 from app.services.studio_service import StudioService, StudioError
 
 
@@ -133,6 +134,24 @@ def test_bilingual_de_en_and_es_en_are_explicit_everywhere(app):
         assert metadata.metadata_json["cover"]["badge"] == metadata.cover_badge
         assert "Bilingual Edition" in metadata.listing_description
         assert "bilingual children's book" in metadata.seo_keywords
+
+
+def test_huggingface_revision_resolver_requires_a_commit_sha():
+    class FakeHubApi:
+        def __init__(self, sha):
+            self.sha = sha
+            self.request = None
+
+        def repo_info(self, *, repo_id, repo_type):
+            self.request = (repo_id, repo_type)
+            return type("RepoInfo", (), {"sha": self.sha})()
+
+    api = FakeHubApi("a" * 40)
+    assert resolve_hf_revision("org/model", repo_type="model", api=api) == "a" * 40
+    assert api.request == ("org/model", "model")
+
+    with pytest.raises(RuntimeError, match="immutable commit SHA"):
+        resolve_hf_revision("org/model", repo_type="model", api=FakeHubApi("main"))
 
 
 def test_story_ingest_splits_free_text_to_24_pages_with_scenes(client, project):
