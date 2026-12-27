@@ -20,13 +20,13 @@ from typing import Dict, List, Set
 
 import requests
 
-EXPECTED_CORE_TOTAL = 236
+EXPECTED_CORE_TOTAL = 237
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 96,
     "scripts": 35,
-    "docs": 15,
+    "docs": 16,
     "assets": 20,
     "tests": 26,
     ".github": 8,
@@ -51,6 +51,7 @@ CRITICAL: List[str] = [
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
     "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md",
+    "docs/SECURITY_BANDIT_TRIAGE.md",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
