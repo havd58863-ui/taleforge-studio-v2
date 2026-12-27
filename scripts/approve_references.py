@@ -51,6 +51,7 @@ def main() -> int:
     print(f"reviewer       : {approval['approved_by']}")
     print(f"approved at    : {approval['approved_at']}")
     print(f"asset SHA-256  : {approval['asset_fingerprint']}")
+    print(f"training copy  : {approval.get('training_copy_completed', False)}")
     print(f"manifest       : {args.manifest}")
     return 0
 
