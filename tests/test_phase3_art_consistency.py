@@ -870,7 +870,7 @@ def test_diffusers_passes_ip_adapter_masks_through_cross_attention_kwargs(monkey
         shot_spec={"subject_mask": [0.2, 0.1, 0.8, 0.9]},
     )
 
-    assert result["bytes"].startswith(b"\\x89PNG")
+    assert result["bytes"].startswith(b"\x89PNG")
     assert len(pipeline.calls) == 1
     call = pipeline.calls[0]
     assert call["ip_adapter_image"] is reference
