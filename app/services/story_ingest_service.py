@@ -15,7 +15,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from PIL import Image, ImageDraw, ImageOps
 from werkzeug.utils import secure_filename
@@ -91,7 +92,10 @@ class StoryIngestService:
                 xml = archive.read("word/document.xml")
         except (KeyError, zipfile.BadZipFile) as exc:
             raise StoryIngestError("the .docx file is not a valid Word document") from exc
-        root = ET.fromstring(xml)
+        try:
+            root = ET.fromstring(xml)
+        except DefusedXmlException as exc:
+            raise StoryIngestError("the .docx contains unsafe XML") from exc
         paragraphs: List[str] = []
         for paragraph in root.findall(".//w:p", DOCX_NS):
             parts = [node.text or "" for node in paragraph.findall(".//w:t", DOCX_NS)]
