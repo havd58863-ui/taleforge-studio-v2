@@ -160,18 +160,20 @@ class _ReferenceEngine(ImageEngineService):
         )
 
 
-def test_reference_pack_requires_and_records_all_views_and_variants(tmp_path):
-    manifest = CharacterReferenceService(
-        engine=_ReferenceEngine(), strict=False
-    ).generate(
+def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path):
+    service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
+    manifest_path = tmp_path / "references" / "reference_manifest.json"
+    manifest = service.generate(
         _book(),
-        str(tmp_path / "references"),
+        str(manifest_path.parent),
         approve=True,
         copy_to_training=False,
         max_retries=1,
         seed_base=7000,
     )
-    assert manifest["approved"] is True
+    assert manifest["approved"] is False
+    assert manifest["approval"]["status"] == "pending_human_review"
+    assert manifest["approval"]["approved_by"] is None
     assert len(manifest["characters"]) == 2
     for character in manifest["characters"]:
         assert character["passed"] is True
@@ -182,6 +184,29 @@ def test_reference_pack_requires_and_records_all_views_and_variants(tmp_path):
         }
     assert Path(manifest["sheet"]["path"]).exists()
     assert manifest["sheet"]["quality"]["passed"] is True
+
+
+
+    approved = service.approve_manifest(
+        str(manifest_path), approved_by="human-reviewer"
+    )
+    assert approved["approved"] is True
+    assert approved["approval"]["status"] == "approved"
+    assert approved["approval"]["approved_by"] == "human-reviewer"
+    assert approved["approval"]["asset_fingerprint"]
+    assert approved["approval"]["method"] == "human_review"
+    assert Path(manifest_path).exists()
+
+
+def test_reference_approval_rejects_missing_reviewer_identity(tmp_path):
+    manifest_path = tmp_path / "reference_manifest.json"
+    manifest_path.write_text(
+        json.dumps({"approved": False, "characters": [], "sheet": {}}),
+        encoding="utf-8",
+    )
+    service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
+    with pytest.raises(ValueError, match="reviewer identity is required"):
+        service.approve_manifest(str(manifest_path), approved_by="  ")
 
 
 def test_compiler_keeps_all_character_tokens_when_clipping():
