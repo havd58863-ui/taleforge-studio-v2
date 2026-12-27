@@ -18,6 +18,7 @@ import app.services.render_service as render_service_module
 import app.services.vector_service as vector_service_module
 from app.services.vector_service import VectorService
 from app.services.story_ingest_service import StoryIngestError, StoryIngestService
+from app.services.hf_revision import resolve_hf_revision
 
 
 def _build_book(tmp_path: Path) -> Tuple[object, List[Dict], List[Optional[str]], str]:
@@ -330,3 +331,25 @@ def test_docx_ingest_rejects_doctype_declarations():
 
     with pytest.raises(StoryIngestError, match="unsafe XML"):
         StoryIngestService._docx_text(payload.getvalue())
+
+
+
+def test_huggingface_revision_requires_immutable_commit_in_strict_mode(monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
+    with pytest.raises(RuntimeError, match="40-character commit SHA"):
+        resolve_hf_revision("TALEFORGE_TEST_REVISION")
+
+    monkeypatch.setenv("TALEFORGE_TEST_REVISION", "main")
+    with pytest.raises(RuntimeError, match="40-character commit SHA"):
+        resolve_hf_revision("TALEFORGE_TEST_REVISION")
+
+    commit = "a" * 40
+    monkeypatch.setenv("TALEFORGE_TEST_REVISION", commit)
+    assert resolve_hf_revision("TALEFORGE_TEST_REVISION") == commit
+
+
+def test_huggingface_revision_uses_development_default_when_not_strict(monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "false")
+    monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
+    assert resolve_hf_revision("TALEFORGE_TEST_REVISION") == "main"
