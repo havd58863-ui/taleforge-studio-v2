@@ -799,6 +799,13 @@ class _MaskTensor:
         return self.reshaped
 
 
+def test_kaggle_full_auto_pins_the_supported_diffusers_mask_api():
+    source = (
+        ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    ).read_text(encoding="utf-8")
+    assert '"diffusers==0.43.0"' in source
+
+
 def _fake_torch(monkeypatch):
     class Generator:
         def __init__(self, device):
