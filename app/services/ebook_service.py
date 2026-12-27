@@ -673,7 +673,7 @@ class EbookService:
                 report["passed"] = False
                 return report
             try:
-                package = ET.fromstring(archive.read("OEBPS/content.opf"))
+                package = _parse_xml(archive.read("OEBPS/content.opf"))
             except ET.ParseError as exc:
                 errors.append(f"content.opf is not XML: {exc}")
                 report["passed"] = False
@@ -781,7 +781,7 @@ class EbookService:
                     errors.append(f"manifest document missing from ZIP: {item['href']}")
                     continue
                 try:
-                    document = ET.fromstring(archive.read(href))
+                    document = _parse_xml(archive.read(href))
                 except ET.ParseError as exc:
                     errors.append(f"{item['href']} is not XML: {exc}")
                     continue
@@ -825,7 +825,7 @@ class EbookService:
 
             if "OEBPS/nav.xhtml" in names:
                 try:
-                    nav = ET.fromstring(archive.read("OEBPS/nav.xhtml"))
+                    nav = _parse_xml(archive.read("OEBPS/nav.xhtml"))
                     nav_types = [
                         el.attrib.get(f"{{{EPUB_NS}}}type", "")
                         for el in nav.iter() if _local(el.tag) == "nav"
