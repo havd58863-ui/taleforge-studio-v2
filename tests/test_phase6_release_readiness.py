@@ -13,6 +13,7 @@ def test_ci_uses_the_unified_quality_gate_and_preserves_release_checks():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
     assert "python scripts/verify_local.py --security" in workflow
+    assert "cancel-in-progress: true" in workflow
     assert '"ruff"' in verifier
     assert '"pytest"' in verifier
     assert 'pytest_command = [sys.executable, "-m", "pytest", "-q"]' in verifier
