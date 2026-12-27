@@ -49,6 +49,9 @@ def test_bandit_gate_blocks_medium_and_high_but_retains_low_findings():
     high = summarize_bandit({"results": [{"issue_severity": "HIGH"}]})
     assert high["status"] == "FAIL"
 
+    scanner_error = summarize_bandit({"results": [], "errors": [{"filename": "missing.py"}]})
+    assert scanner_error["status"] == "FAIL"
+
 
 def test_pip_audit_has_only_one_documented_temporary_pillow_exception():
     assert PIP_AUDIT_TEMPORARY_IGNORES == ("CVE-2026-137940",)
