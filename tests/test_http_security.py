@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import requests
 
+from app.services.llm_client import LLMClient
 from app.services.market_data_service import MarketDataService
 from app.services.ollama_runtime_service import OllamaServer
 from app.services.prefect_orchestration_service import PrefectOrchestrationService
@@ -23,6 +24,21 @@ class _Response:
 
     def json(self):
         return self._payload
+
+
+def test_llm_model_list_request_has_a_fixed_timeout(monkeypatch):
+    seen = {}
+
+    def fake_get(url, *, timeout):
+        seen.update(url=url, timeout=timeout)
+        return _Response({"models": [{"name": "gemma4:31b"}]})
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    client = LLMClient()
+    client.provider = "ollama"
+    client.base_url = "http://127.0.0.1:11434"
+    assert client.list_models() == ["gemma4:31b"]
+    assert seen == {"url": "http://127.0.0.1:11434/api/tags", "timeout": 15}
 
 
 def test_market_catalogue_http_uses_https_allowlist_and_timeout(monkeypatch):
