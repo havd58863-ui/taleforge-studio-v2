@@ -133,5 +133,6 @@ def test_remote_inventory_rejects_repo_path_injection(monkeypatch):
         requests, "get",
         lambda *args, **kwargs: pytest.fail("invalid repository selector must not reach HTTP client"),
     )
-    with pytest.raises(SystemExit, match="owner/repository"):
+    with pytest.raises(SystemExit) as exc:
         remote_files("../attacker/../../private")
+    assert "owner/repository" in str(exc.value)
