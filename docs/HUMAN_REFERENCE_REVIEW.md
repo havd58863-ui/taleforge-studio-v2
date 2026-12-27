@@ -30,5 +30,20 @@ sheet quality, or missing files. It records a SHA-256 fingerprint of every
 passing view and the reference sheet. Any later edit or replacement invalidates
 the approval and blocks publication until the changed assets are reviewed again.
 
+## Resume production after approval
+
+Once the manifest is approved, rerun the book production using the approved reference
+folder so the publication gate verifies the same reviewed assets:
+
+```bash
+python scripts/produce_full_book.py \\
+  --manuscript output/full_book/manuscript.json \\
+  --references-dir output/full_book/references \\
+  --out output/full_book/production
+```
+
+Use the same manuscript and the same reference directory. Do not copy an unreviewed
+or modified reference pack into the production folder; its fingerprint must match.
+
 The `--approve` option on reference generation only records that a review was
 requested; it never substitutes for this human approval step.
