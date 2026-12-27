@@ -66,6 +66,7 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
     assert "--ignore-vuln" in verifier
     assert "CVE-2026-137940" in verifier
+    assert '["pip-audit", "--ignore-vuln", "CVE-2026-137940"]' in verifier
     policy = (ROOT / "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md").read_text(encoding="utf-8")
     assert "CVE-2026-137940" in policy
     assert "no fixed version" in policy.lower()
