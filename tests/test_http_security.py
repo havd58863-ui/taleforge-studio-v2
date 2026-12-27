@@ -27,6 +27,7 @@ class _Response:
 
 
 def test_llm_model_list_request_has_a_fixed_timeout(monkeypatch):
+    monkeypatch.setenv("LLM_TIMEOUT", "120")
     seen = {}
 
     def fake_get(url, *, timeout):
