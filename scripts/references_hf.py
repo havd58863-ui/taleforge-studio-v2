@@ -192,6 +192,7 @@ def download_latest(args: argparse.Namespace) -> int:
             filename=name,
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         relative = name[len(prefix):]
         target = out / relative
@@ -267,6 +268,7 @@ def download_style(args: argparse.Namespace) -> int:
             filename=name,
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         relative = name[len(prefix) + 1:]
         target = out / relative
