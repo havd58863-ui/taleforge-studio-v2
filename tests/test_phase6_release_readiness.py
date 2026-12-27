@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from scripts.verify_upload import local_files
+from scripts.verify_local import PIP_AUDIT_TEMPORARY_IGNORES, summarize_bandit
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,6 +32,26 @@ def test_ci_uses_the_canonical_verification_gate_and_builds_release_pack():
     assert 'if args.security:' in verifier
     assert '"bandit"' in verifier
     assert '"pip-audit"' in verifier
+
+
+def test_bandit_gate_blocks_medium_and_high_but_retains_low_findings():
+    low_only = summarize_bandit(
+        {"results": [{"issue_severity": "LOW"}, {"issue_severity": "LOW"}]}
+    )
+    assert low_only["status"] == "PASS"
+    assert low_only["severity_counts"]["LOW"] == 2
+    assert low_only["total_findings"] == 2
+
+    medium = summarize_bandit({"results": [{"issue_severity": "MEDIUM"}]})
+    assert medium["status"] == "FAIL"
+    assert medium["blocking_findings"] == 1
+
+    high = summarize_bandit({"results": [{"issue_severity": "HIGH"}]})
+    assert high["status"] == "FAIL"
+
+
+def test_pip_audit_has_only_one_documented_temporary_pillow_exception():
+    assert PIP_AUDIT_TEMPORARY_IGNORES == ("CVE-2026-137940",)
 
 
 def test_dispatch_automation_workflows_are_scheduled_and_fire_and_forget():
