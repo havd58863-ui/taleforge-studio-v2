@@ -1305,12 +1305,21 @@ class ImageEngineService:
             if not lora:
                 continue
             try:
-                pipe.load_lora_weights(lora)
+                lora_kwargs: Dict[str, Any] = {}
+                if not Path(lora).exists():
+                    lora_kwargs["revision"] = resolve_hf_revision(
+                        lora, repo_type="model", token=os.getenv("HF_TOKEN")
+                    )
+                pipe.load_lora_weights(lora, **lora_kwargs)
             except Exception as exc:  # noqa: BLE001 - a missing optional LoRA must not stop the sheet path
                 print(f"diffusers LoRA skipped: {lora} ({type(exc).__name__}: {exc})", flush=True)
         if self.turbo_lora:
             try:
                 kwargs = {"weight_name": self.turbo_weight_name} if self.turbo_weight_name else {}
+                if not Path(self.turbo_lora).exists():
+                    kwargs["revision"] = resolve_hf_revision(
+                        self.turbo_lora, repo_type="model", token=os.getenv("HF_TOKEN")
+                    )
                 pipe.load_lora_weights(self.turbo_lora, **kwargs)
                 print(
                     f"diffusers turbo LoRA loaded: {self.turbo_lora} "
