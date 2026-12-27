@@ -228,6 +228,10 @@ def main() -> int:
     print(f"source          : {source}")
     print(f"files found     : {len(files)} total | {core} source files (expected {EXPECTED_CORE_TOTAL})\n")
 
+    if by_dir.get("(root)", 0) != EXPECTED_BY_DIR["(root)"]:
+        root_entries = sorted(name for name in files if "/" not in name)
+        print("root inventory  : " + ", ".join(root_entries))
+
     print(f"{'folder':14s} {'found':>6s} {'expected':>9s}  status")
     problems: List[str] = []
     for folder, expected in EXPECTED_BY_DIR.items():
