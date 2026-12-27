@@ -1300,7 +1300,7 @@ class ImageEngineService:
                 self.ip_adapter,
                 subfolder=encoder_subfolder,
                 torch_dtype=dtype,
-                **adapter_revision_kwargs,
+                revision=adapter_revision_kwargs.get("revision"),
             )
             pipe.register_modules(
                 image_encoder=image_encoder,
