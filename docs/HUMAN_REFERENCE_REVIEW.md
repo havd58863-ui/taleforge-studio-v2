@@ -36,9 +36,9 @@ Once the manifest is approved, rerun the book production using the approved refe
 folder so the publication gate verifies the same reviewed assets:
 
 ```bash
-python scripts/produce_full_book.py \\
-  --manuscript output/full_book/manuscript.json \\
-  --references-dir output/full_book/references \\
+python scripts/produce_full_book.py \
+  --manuscript output/full_book/manuscript.json \
+  --references-dir output/full_book/references \
   --out output/full_book/production
 ```
 
