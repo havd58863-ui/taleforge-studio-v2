@@ -71,6 +71,11 @@ def main() -> int:
     parser.add_argument("--reference-sheet", default=None, help="reuse an existing character/style sheet")
     parser.add_argument("--reference-manifest", default=None,
                         help="approved character reference_manifest.json (uses its clean sheet)")
+    parser.add_argument(
+        "--allow-pending-reference-for-probe",
+        action="store_true",
+        help="allow only a quality-passing pending-human-review pack for selected probe pages; never approves it",
+    )
     parser.add_argument("--seed", type=int, default=1000, help="base seed for scenes (reference uses seed-1)")
     parser.add_argument("--identity-method", default="auto",
                         choices=["auto", "pulid", "ipadapter_faceid", "controlnet", "prompt_only"])
@@ -117,9 +122,36 @@ def main() -> int:
             print("reference manifest has no sheet path")
             return 2
         if not reference_manifest.get("approved"):
-            print("reference manifest is not approved")
-            return 2
+            approval = reference_manifest.get("approval") or {}
+            checks = approval.get("checks") or {}
+            quality_ready = (
+                approval.get("status") == "pending_human_review"
+                and bool(checks)
+                and all(value is True for value in checks.values())
+            )
+            bounded_probe = (
+                args.allow_pending_reference_for_probe
+                and bool(args.only_page)
+                and not args.covers
+            )
+            if not (quality_ready and bounded_probe):
+                print(
+                    "reference manifest is not approved; pending human review is allowed "
+                    "only for selected probe pages and never for covers or publication"
+                    if args.allow_pending_reference_for_probe
+                    else "reference manifest is not approved"
+                )
+                return 2
         args.reference_sheet = sheet
+    elif args.allow_pending_reference_for_probe:
+        print("--allow-pending-reference-for-probe requires --reference-manifest")
+        return 2
+
+    if args.allow_pending_reference_for_probe and (not args.only_page or args.covers):
+        print(
+            "--allow-pending-reference-for-probe requires --only-page and cannot render covers"
+        )
+        return 2
 
     repair_plan = None
     if args.repair_plan:
