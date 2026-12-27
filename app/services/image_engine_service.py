@@ -1250,10 +1250,19 @@ class ImageEngineService:
             raise RuntimeError("diffusers production requires CUDA, but no GPU is visible")
         dtype = torch.float16 if self.dtype in ("float16", "fp16", "half") else torch.float32
         load_kwargs: Dict[str, Any] = {"torch_dtype": dtype, "use_safetensors": True}
+        if not Path(self.model).exists():
+            load_kwargs["revision"] = resolve_hf_revision(
+                self.model, repo_type="model", token=os.getenv("HF_TOKEN")
+            )
         if dtype == torch.float16:
             load_kwargs["variant"] = "fp16"
         if self.controlnet:
-            controlnet = ControlNetModel.from_pretrained(self.controlnet, torch_dtype=dtype)
+            controlnet_kwargs: Dict[str, Any] = {"torch_dtype": dtype}
+            if not Path(self.controlnet).exists():
+                controlnet_kwargs["revision"] = resolve_hf_revision(
+                    self.controlnet, repo_type="model", token=os.getenv("HF_TOKEN")
+                )
+            controlnet = ControlNetModel.from_pretrained(self.controlnet, **controlnet_kwargs)
             pipe = StableDiffusionXLControlNetPipeline.from_pretrained(
                 self.model, controlnet=controlnet, **load_kwargs
             )
