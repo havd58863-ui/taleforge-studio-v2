@@ -94,7 +94,7 @@ def test_unified_demo_command_writes_a_release_report(tmp_path):
         text=True,
         timeout=300,
     )
-    assert result.returncode == 0, result.stderr + "\\n" + result.stdout
+    assert result.returncode == 0, result.stderr + "\n" + result.stdout
     report = json.loads((out / "release_report.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
     assert report["demo"] is True
