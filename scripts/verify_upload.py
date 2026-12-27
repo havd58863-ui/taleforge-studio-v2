@@ -16,10 +16,10 @@ import json
 import os
 import re
 import subprocess
-
-import requests
 from pathlib import Path
 from typing import Dict, List, Set
+
+import requests
 
 EXPECTED_CORE_TOTAL = 236
 
