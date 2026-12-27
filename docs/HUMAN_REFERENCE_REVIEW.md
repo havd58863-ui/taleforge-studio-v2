@@ -18,8 +18,13 @@ and the individual close, medium, and full-body views for every character.
 python scripts/approve_references.py \
   --manifest output/full_book/references/reference_manifest.json \
   --reviewer "Reviewer name or role" \
-  --confirm-visual-review
+  --confirm-visual-review \\
+  --copy-to-training
 ```
+
+Generated images are not copied into the LoRA training dataset before approval.
+Add `--copy-to-training` to the approval command only if the reviewed views should
+be exported for training.
 
 The command refuses missing reviewer identity, incomplete view coverage, failed
 sheet quality, or missing files. It records a SHA-256 fingerprint of every
