@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from app.services.character_reference_service import CharacterReferenceService
 from app.services.publication_gate_service import PublicationGateService
 from app.services.quality_service import QualityService
 
@@ -119,20 +120,23 @@ def test_gate_blocks_when_reference_sheet_is_missing(tmp_path):
 
 
 def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
+    character_dir = tmp_path / "reference_assets"
+    images = {"close": [], "medium": [], "full": []}
+    for view in images:
+        image_path = character_dir / f"{view}.png"
+        _sharp_image(image_path, size=(640, 800))
+        images[view].append({"path": str(image_path), "passed": True})
     manifest = tmp_path / "reference_manifest.json"
     manifest.write_text(
         json.dumps(
             {
-                "approved": approved,
+                "approved": False,
+                "approval": {"status": "pending_human_review"},
                 "characters": [
                     {
                         "name": "Luna",
                         "passed": True,
-                        "images": {
-                            "close": [{"passed": True}],
-                            "medium": [{"passed": True}],
-                            "full": [{"passed": True}],
-                        },
+                        "images": images,
                     }
                 ],
                 "sheet": {"path": str(reference), "quality": {"passed": True}},
@@ -140,6 +144,12 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
         ),
         encoding="utf-8",
     )
+    if approved:
+        CharacterReferenceService().approve_manifest(
+            str(manifest),
+            approved_by="test-reviewer",
+            confirm_visual_review=True,
+        )
     art_manifest = tmp_path / "art_manifest.json"
     art_manifest.write_text(
         json.dumps(
@@ -323,3 +333,23 @@ def test_strict_production_requires_a_passing_proofreading_report(tmp_path, monk
     )
     assert passed["checks"]["proofreading"] is True
     assert passed["publication_ready"] is True
+
+
+def test_reference_approval_is_invalidated_when_any_approved_asset_changes(tmp_path):
+    art = tmp_path / "art"
+    art.mkdir()
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, _ = _write_manifests(tmp_path, reference, approved=True)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    approved_fingerprint = data["approval"]["asset_fingerprint"]
+
+    image_path = Path(data["characters"][0]["images"]["close"][0]["path"])
+    _sharp_image(image_path, size=(640, 800), seed=7)
+
+    result = PublicationGateService.reference_approval(
+        json.loads(manifest.read_text(encoding="utf-8"))
+    )
+    assert result["passed"] is False
+    assert "changed" in result["reason"]
+    assert approved_fingerprint
