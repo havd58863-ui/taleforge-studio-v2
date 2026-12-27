@@ -14,7 +14,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from PIL import Image, ImageDraw, ImageOps
 
@@ -43,6 +44,14 @@ class EbookValidationError(RuntimeError):
     """Raised when an EPUB 3 Fixed-Layout package fails a normative check."""
 
 
+def _parse_xml(payload: bytes) -> Any:
+    """Parse an EPUB XML member while rejecting DTDs and entity declarations."""
+    try:
+        return ET.fromstring(payload)
+    except DefusedXmlException as exc:
+        raise ET.ParseError(f"unsafe XML rejected: {exc}") from exc
+
+
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -51,7 +60,7 @@ def _namespace(tag: str) -> str:
     return tag[1:].split("}", 1)[0] if tag.startswith("{") else ""
 
 
-def _attr(element: ET.Element, name: str, namespace: str = "") -> str:
+def _attr(element: Any, name: str, namespace: str = "") -> str:
     key = f"{{{namespace}}}{name}" if namespace else name
     return element.attrib.get(key, "")
 
@@ -651,7 +660,7 @@ class EbookService:
                     errors.append(f"missing {required}")
             if "META-INF/container.xml" in names:
                 try:
-                    container = ET.fromstring(archive.read("META-INF/container.xml"))
+                    container = _parse_xml(archive.read("META-INF/container.xml"))
                     rootfiles = [el for el in container.iter() if _local(el.tag) == "rootfile"]
                     if not rootfiles or rootfiles[0].attrib.get("full-path") != "OEBPS/content.opf":
                         errors.append("container.xml rootfile must point to OEBPS/content.opf")
@@ -662,7 +671,7 @@ class EbookService:
                 report["passed"] = False
                 return report
             try:
-                package = ET.fromstring(archive.read("OEBPS/content.opf"))
+                package = _parse_xml(archive.read("OEBPS/content.opf"))
             except ET.ParseError as exc:
                 errors.append(f"content.opf is not XML: {exc}")
                 report["passed"] = False
@@ -770,7 +779,7 @@ class EbookService:
                     errors.append(f"manifest document missing from ZIP: {item['href']}")
                     continue
                 try:
-                    document = ET.fromstring(archive.read(href))
+                    document = _parse_xml(archive.read(href))
                 except ET.ParseError as exc:
                     errors.append(f"{item['href']} is not XML: {exc}")
                     continue
@@ -814,7 +823,7 @@ class EbookService:
 
             if "OEBPS/nav.xhtml" in names:
                 try:
-                    nav = ET.fromstring(archive.read("OEBPS/nav.xhtml"))
+                    nav = _parse_xml(archive.read("OEBPS/nav.xhtml"))
                     nav_types = [
                         el.attrib.get(f"{{{EPUB_NS}}}type", "")
                         for el in nav.iter() if _local(el.tag) == "nav"

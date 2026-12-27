@@ -1,11 +1,11 @@
 """Professional character reference packs.
 
 The pack is the production identity anchor: four close-up, four waist-up and
-four full-body variants per character, generated from one approved close-up with
-IP-Adapter, measured by the print gate, then composited into a clean reference
-sheet. The sheet feeds scene generation; the individual views feed LoRA
-training (the trainer requires at least ten images). Nothing is marked approved
-until every view and the sheet pass.
+four full-body variants per character, generated from an author-provided or first passing close-up with IP-Adapter,
+measured by the print gate, then composited into a clean reference sheet. The
+sheet feeds scene generation; the individual views feed LoRA training only after
+an explicit human review (the trainer requires at least ten images). Automated
+quality checks never substitute for that review.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from PIL import Image, ImageDraw, ImageOps
 
 from app.config import strict_production_enabled
+from app.services.reference_manifest_utils import reference_asset_fingerprint
 from app.services.image_engine_service import ImageEngineService
 from app.services.image_prompt_compiler import ImagePromptCompiler
 from app.services.quality_service import QualityService
@@ -117,8 +118,18 @@ class CharacterReferenceService:
                 "book": book.get("title"),
                 "approved": False,
                 "reason": message,
+                "approval": {
+                    "status": "blocked_quality_gate",
+                    "requested": bool(approve),
+                    "approved_by": None,
+                    "approved_at": None,
+                    "method": None,
+                    "asset_fingerprint": None,
+                },
                 "characters": [],
                 "sheet": None,
+                "training_dir": str(TRAINING_ROOT),
+                "training_copy_requested": bool(copy_to_training),
             }
 
         seen: Dict[str, str] = {}
@@ -236,21 +247,25 @@ class CharacterReferenceService:
             )
 
         sheet = self._compose_sheet(manifest_characters, output)
-        approved = bool(
-            approve
+        quality_ready = bool(
+            manifest_characters
             and all(character["passed"] for character in manifest_characters)
             and sheet["quality"]["passed"]
+            and Path(str(sheet.get("path") or "")).is_file()
         )
         manifest = {
             "schema": "taleforge.character_references.v1",
             "book": book.get("title"),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "engine": self.engine.status(),
-            "approved": approved,
+            "approved": False,
             "approval": {
+                "status": "pending_human_review" if quality_ready else "blocked_quality_gate",
                 "requested": bool(approve),
-                "approved_by": "automated-quality-gate" if approved else None,
-                "approved_at": datetime.now(timezone.utc).isoformat() if approved else None,
+                "approved_by": None,
+                "approved_at": None,
+                "method": None,
+                "asset_fingerprint": None,
                 "checks": {
                     "all_characters": all(
                         character["passed"] for character in manifest_characters
@@ -267,12 +282,88 @@ class CharacterReferenceService:
             "characters": manifest_characters,
             "sheet": sheet,
             "training_dir": str(TRAINING_ROOT),
+            "training_copy_requested": bool(copy_to_training),
         }
-        if copy_to_training:
-            self._copy_to_training(manifest_characters)
         (output / "reference_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        return manifest
+
+    @staticmethod
+    def approve_manifest(
+        manifest_path: str,
+        approved_by: str,
+        confirm_visual_review: bool = False,
+        copy_to_training: bool = False,
+    ) -> Dict[str, Any]:
+        """Record an explicit human review of the exact current reference assets."""
+        reviewer = str(approved_by or "").strip()
+        if not reviewer:
+            raise ValueError("reviewer identity is required")
+        if not confirm_visual_review:
+            raise ValueError(
+                "explicit visual review confirmation is required before approval"
+            )
+        path = Path(manifest_path)
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"cannot read reference manifest: {path}") from exc
+
+        characters = manifest.get("characters") or []
+        complete = bool(characters)
+        for character in characters:
+            images = character.get("images") or {}
+            if not character.get("passed"):
+                complete = False
+                break
+            for view in ("close", "medium", "full"):
+                entries = images.get(view) or []
+                if not entries or not any(
+                    entry.get("passed")
+                    and Path(str(entry.get("path") or "")).is_file()
+                    for entry in entries
+                ):
+                    complete = False
+                    break
+            if not complete:
+                break
+        sheet = manifest.get("sheet") or {}
+        sheet_path = Path(str(sheet.get("path") or ""))
+        sheet_ok = bool(
+            (sheet.get("quality") or {}).get("passed") and sheet_path.is_file()
+        )
+        if not complete or not sheet_ok:
+            raise ValueError(
+                "reference pack must pass every character view and the reference-sheet quality gate"
+            )
+
+        fingerprint = reference_asset_fingerprint(manifest)
+        approval = dict(manifest.get("approval") or {})
+        approval.update(
+            {
+                "status": "approved",
+                "approved_by": reviewer,
+                "approved_at": datetime.now(timezone.utc).isoformat(),
+                "method": "human_review",
+                "asset_fingerprint": fingerprint,
+                "visual_review_confirmed": True,
+            }
+        )
+        manifest["approval"] = approval
+        manifest["approved"] = True
+
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        temporary.replace(path)
+        if copy_to_training:
+            CharacterReferenceService._copy_to_training(manifest.get("characters") or [])
+            manifest["approval"]["training_copy_completed"] = True
+            path.write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         return manifest
 
     @staticmethod

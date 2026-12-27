@@ -9,17 +9,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_ci_runs_ruff_pytest_release_pack_and_completeness():
-    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "ruff check app scripts tests" in text
-    assert "python -m pytest -q" in text
-    assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in text
-    assert "scripts/verify_upload.py --path ." in text
-    assert "ghostscript" in text
-    assert "poppler-utils" in text
-    assert "qpdf" in text
-    assert "quality_gate" in text
-    assert "publication_ready" in text
+def test_ci_uses_the_unified_quality_gate_and_preserves_release_checks():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
+    assert "python scripts/verify_local.py --security" in workflow
+    assert "cancel-in-progress: true" in workflow
+    assert '"ruff"' in verifier
+    assert '"pytest"' in verifier
+    assert 'pytest_command = [sys.executable, "-m", "pytest", "-q"]' in verifier
+    assert '"--follow-imports=silent"' in verifier
+    assert '"--follow-imports=skip"' not in verifier
+    assert '"--exit-zero"' in verifier
+    assert '"-ll"' in verifier
+    assert "docs/SECURITY_BANDIT_TRIAGE.md" in verifier
+    assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in workflow
+    assert "ghostscript" in workflow
+    assert "poppler-utils" in workflow
+    assert "qpdf" in workflow
+    assert "quality_gate" in workflow
+    assert "publication_ready" in workflow
 
 
 def test_dispatch_automation_workflows_are_scheduled_and_fire_and_forget():
@@ -53,6 +61,35 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     assert "-r requirements-optional.txt" in full
     for required in ("reportlab", "pymupdf", "pillow", "numpy"):
         assert required in lite
+    assert "flask==3.1.3" in lite
+    assert "pillow==13.0.0" in lite
+    assert "python-dotenv==1.2.5" in lite
+    assert "requests==2.33.0" in lite
+    dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").lower()
+    assert "pytest==9.0.3" in dev
+    assert "defusedxml" in lite
+    verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
+    assert "--ignore-vuln" in verifier
+    assert "CVE-2026-137940" in verifier
+    assert '"pip-audit"' in verifier
+    assert '"pip", "check"' in verifier
+    policy = (ROOT / "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md").read_text(encoding="utf-8")
+    assert "CVE-2026-137940" in policy
+    assert "no patched release" in " ".join(policy.lower().split())
+
+
+def test_application_does_not_invoke_pillow_imagemath_on_uploaded_images():
+    for root in (ROOT / "app", ROOT / "scripts"):
+        for path in root.rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            forbidden_tokens = (
+                "from PIL import ImageMath",
+                "import PIL.ImageMath",
+                "ImageMath.",
+            )
+            assert not any(token in source for token in forbidden_tokens), (
+                f"Review Pillow ImageMath usage: {path}"
+            )
 
 
 def test_env_example_documents_the_production_path():

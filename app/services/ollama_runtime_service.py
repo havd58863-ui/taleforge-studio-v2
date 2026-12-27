@@ -5,24 +5,24 @@ manifests next to its model store, so the runtime builds a writable tree under
 ``/kaggle/temp``: manifests are copied, blobs are symlinked back to the shelf.
 This avoids both read-only write failures and an 8 GB re-download on every run.
 
-The runtime is deliberately small and dependency-free (stdlib only) so it can
-start before the application's Python dependencies are installed.
+The runtime keeps its filesystem/process layer on the standard library. Its
+HTTP calls use the project's required Requests dependency.
 """
 from __future__ import annotations
 
 import gc
-import json
 import os
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
+
+import requests
 
 DEFAULT_MODEL = "gemma4:31b-it-q4_K_M"
 DEFAULT_MODELS_DIR = Path("/kaggle/temp/ollama_models")
@@ -403,24 +403,47 @@ class OllamaServer:
         self.wait_ready(timeout)
         return self
 
+    def _validated_base_url(self) -> str:
+        parsed = urlsplit(self.base_url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("Ollama host must be a plain HTTP or HTTPS authority")
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise ValueError("Ollama host contains an invalid port") from exc
+        return self.base_url
+
     def wait_ready(self, timeout: float = 120.0) -> None:
+        base_url = self._validated_base_url()
         deadline = time.time() + timeout
         last_error: Optional[Exception] = None
         while time.time() < deadline:
             if self.process is not None and self.process.poll() is not None:
                 raise RuntimeError(f"ollama serve exited with {self.process.returncode}")
             try:
-                with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=3) as response:
-                    if response.status == 200:
-                        return
-            except Exception as exc:
+                response = requests.get(f"{base_url}/api/tags", timeout=3)
+                if response.status_code == 200:
+                    return
+            except requests.RequestException as exc:
                 last_error = exc
             time.sleep(1.0)
         raise TimeoutError(f"ollama did not become ready: {last_error}")
 
     def list_models(self) -> List[str]:
-        with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=15) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        response = requests.get(
+            f"{self._validated_base_url()}/api/tags",
+            timeout=15,
+        )
+        response.raise_for_status()
+        payload = response.json()
         return [
             str(item.get("name") or item.get("model") or "")
             for item in payload.get("models", [])
@@ -437,19 +460,14 @@ class OllamaServer:
             )
 
     def unload(self, model: Optional[str] = None, keep_alive: int = 0) -> None:
-        payload = json.dumps(
-            {"model": model or self.model, "prompt": "", "keep_alive": keep_alive}
-        ).encode("utf-8")
-        request = urllib.request.Request(
-            f"{self.base_url}/api/generate",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                response.read()
-        except (urllib.error.URLError, TimeoutError):
+            requests.post(
+                f"{self._validated_base_url()}/api/generate",
+                json={"model": model or self.model, "prompt": "", "keep_alive": keep_alive},
+                timeout=30,
+            ).raise_for_status()
+        except requests.RequestException:
+            # Unload is best-effort cleanup; runtime shutdown must continue.
             pass
         cleanup_cuda()
 

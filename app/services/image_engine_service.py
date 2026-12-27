@@ -50,6 +50,20 @@ import requests
 from PIL import Image, ImageFilter, ImageOps
 
 from app.config import strict_production_enabled
+from hf_revision import resolve_hf_revision
+
+
+def _hf_revision_kwargs(repo_or_path: str, environment_key: str) -> Dict[str, str]:
+    """Pin a Hub download to one immutable repo commit; local paths need no revision."""
+    if Path(str(repo_or_path)).exists():
+        return {}
+    return {
+        "revision": resolve_hf_revision(
+            environment_key,
+            repo_id=str(repo_or_path),
+            repo_type="model",
+        )
+    }
 
 
 class QualityGateError(RuntimeError):
@@ -1251,8 +1265,13 @@ class ImageEngineService:
         load_kwargs: Dict[str, Any] = {"torch_dtype": dtype, "use_safetensors": True}
         if dtype == torch.float16:
             load_kwargs["variant"] = "fp16"
+        load_kwargs.update(_hf_revision_kwargs(self.model, "HF_IMAGE_MODEL_REVISION"))
         if self.controlnet:
-            controlnet = ControlNetModel.from_pretrained(self.controlnet, torch_dtype=dtype)
+            controlnet = ControlNetModel.from_pretrained(
+                self.controlnet,
+                torch_dtype=dtype,
+                **_hf_revision_kwargs(self.controlnet, "HF_CONTROLNET_REVISION"),
+            )
             pipe = StableDiffusionXLControlNetPipeline.from_pretrained(
                 self.model, controlnet=controlnet, **load_kwargs
             )
@@ -1272,11 +1291,16 @@ class ImageEngineService:
                 adapter_kwargs["subfolder"] = adapter_subfolder
             if self.ip_adapter_weights:
                 adapter_kwargs["weight_name"] = self.ip_adapter_weights
+            adapter_revision_kwargs = _hf_revision_kwargs(
+                self.ip_adapter, "HF_IP_ADAPTER_REVISION"
+            )
+            adapter_kwargs.update(adapter_revision_kwargs)
             pipe.load_ip_adapter(self.ip_adapter, **adapter_kwargs)
             image_encoder = CLIPVisionModelWithProjection.from_pretrained(
                 self.ip_adapter,
                 subfolder=encoder_subfolder,
                 torch_dtype=dtype,
+                revision=adapter_revision_kwargs.get("revision"),
             )
             pipe.register_modules(
                 image_encoder=image_encoder,
@@ -1500,14 +1524,25 @@ class ImageEngineService:
             return None
         try:
             from diffusers.image_processor import IPAdapterMaskProcessor
-        except Exception:
-            return None
+        except Exception as exc:
+            raise RuntimeError(
+                "IP-Adapter subject masking requires Diffusers 0.43.0; "
+                "the identity mask cannot be silently omitted"
+            ) from exc
         mask = self._subject_mask(box, width, height)
         try:
             processor = IPAdapterMaskProcessor()
-            return processor.preprocess([mask])
-        except Exception:
-            return None
+            masks = processor.preprocess([mask], height=height, width=width)
+        except Exception as exc:
+            raise RuntimeError(
+                "IP-Adapter subject mask preprocessing failed; refusing to generate "
+                "a page without the requested subject mask"
+            ) from exc
+        if not hasattr(masks, "shape") or len(masks.shape) != 4:
+            raise RuntimeError(
+                "IP-Adapter mask processor returned an invalid tensor; expected a 4D mask batch"
+            )
+        return masks
 
     def _diffusers(
         self,
@@ -1551,7 +1586,12 @@ class ImageEngineService:
         kwargs.update(adapter_kwargs)
         masks = self._ip_adapter_masks(shot_spec, gen_w, gen_h)
         if masks is not None:
-            kwargs["ip_adapter_masks"] = masks
+            # Diffusers 0.43.0 expects one mask tensor per adapter image in
+            # cross_attention_kwargs, with an explicit adapter batch dimension.
+            masks = [
+                masks.reshape(1, masks.shape[0], masks.shape[2], masks.shape[3])
+            ]
+            kwargs["cross_attention_kwargs"] = {"ip_adapter_masks": masks}
         if adapter_scale is not None:
             pipe.set_ip_adapter_scale(adapter_scale)
         if self.controlnet:
@@ -1567,10 +1607,15 @@ class ImageEngineService:
 
         try:
             image = pipe(**kwargs).images[0]
-        except TypeError:
-            kwargs.pop("ip_adapter_image", None)
-            kwargs.pop("ip_adapter_masks", None)
-            image = pipe(**kwargs).images[0]
+        except TypeError as exc:
+            if "ip_adapter_image" in kwargs:
+                raise RuntimeError(
+                    "Diffusers rejected the IP-Adapter call; the IP-Adapter reference was retained. "
+                    "Check the pinned Diffusers version and adapter signature before retrying."
+                ) from exc
+            raise RuntimeError(
+                f"Diffusers pipeline call rejected its generation arguments: {exc}"
+            ) from exc
 
         buffer = io.BytesIO()
         image.save(buffer, format="PNG", dpi=(300, 300))

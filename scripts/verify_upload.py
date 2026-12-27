@@ -12,27 +12,27 @@ are git-ignored by design, so they are reported separately instead of counting a
 from __future__ import annotations
 
 import argparse
-import json
 import os
+import re
 import subprocess
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 231
+import requests
+
+EXPECTED_CORE_TOTAL = 240
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
-    "app": 95,
-    "scripts": 35,
-    "docs": 13,
+    "app": 97,
+    "scripts": 36,
+    "docs": 17,
     "assets": 20,
-    "tests": 25,
+    "tests": 26,
     ".github": 8,
     "kaggle": 10,
     "training": 2,
-    "(root)": 23,
+    "(root)": 24,
 }
 
 # Content folders that may grow after delivery; the expected count is a minimum.
@@ -43,11 +43,15 @@ OPTIONAL_DIRS = ("output", "secure_data", "vector_store")
 
 CRITICAL: List[str] = [
     "AGENTS.md",
+    "hf_revision.py",
+    "app/services/hf_revision.py",
     ".agents/skills/brainstorming/SKILL.md",
     ".agents/skills/test-driven-development/SKILL.md",
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md",
+    "docs/SECURITY_BANDIT_TRIAGE.md",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
@@ -138,6 +142,7 @@ CRITICAL: List[str] = [
     "tests/test_publication_upgrade.py", "tests/test_scene_layout_guard.py",
     "tests/test_prefect_orchestration.py",
     "tests/test_release_report_guard.py",
+    "tests/test_http_security.py",
 ]
 
 FORBIDDEN = [".env", "instance/taleforge.db", "secure_data/datasets/books.csv"]
@@ -145,7 +150,7 @@ FORBIDDEN = [".env", "instance/taleforge.db", "secure_data/datasets/books.csv"]
 
 def _gitignored(name: str) -> bool:
     """Mirror .gitignore so a plain unzipped folder reports the same numbers as a clone."""
-    if name == ".env" or name.endswith((".pyc", ".db", ".zip", ".log")):
+    if name == ".env" or name.endswith((".pyc", ".db", ".zip", ".log")) or name.startswith(".coverage."):
         return True
     for prefix in ("output/", "secure_data/", "vector_store/"):
         if name.startswith(prefix) and not name.endswith("README.txt"):
@@ -176,20 +181,19 @@ def local_files(root: Path) -> Set[str]:
 
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise SystemExit("repository must use the owner/repository form")
     headers = {"User-Agent": "taleforge-verify"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     for branch in ("main", "master"):
         url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
-        request = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read())
-            return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                continue
-            raise
+        response = requests.get(url, headers=headers, timeout=30)
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
     raise SystemExit(
         "GitHub returned 404 for this repository.\n"
         "Either it is private (add GITHUB_TOKEN and retry) or nothing was pushed yet."
@@ -227,6 +231,10 @@ def main() -> int:
     )
     print(f"source          : {source}")
     print(f"files found     : {len(files)} total | {core} source files (expected {EXPECTED_CORE_TOTAL})\n")
+
+    if by_dir.get("(root)", 0) != EXPECTED_BY_DIR["(root)"]:
+        root_entries = sorted(name for name in files if "/" not in name)
+        print("root inventory  : " + ", ".join(root_entries))
 
     print(f"{'folder':14s} {'found':>6s} {'expected':>9s}  status")
     problems: List[str] = []

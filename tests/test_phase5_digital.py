@@ -1,6 +1,7 @@
 """Phase 5 gate: EPUB 3 Fixed-Layout and RGB screen PDF."""
 from __future__ import annotations
 
+import io
 import re
 import zipfile
 from pathlib import Path
@@ -13,6 +14,11 @@ from PIL import Image, ImageDraw
 from app.services.book_structure_service import BookStructureService
 from app.services.ebook_service import EbookService, EbookValidationError
 from app.services.render_service import RenderService
+import app.services.render_service as render_service_module
+import app.services.vector_service as vector_service_module
+from app.services.vector_service import VectorService
+from app.services.story_ingest_service import StoryIngestError, StoryIngestService
+from app.services.hf_revision import resolve_hf_revision
 
 
 def _build_book(tmp_path: Path) -> Tuple[object, List[Dict], List[Optional[str]], str]:
@@ -248,3 +254,140 @@ def test_screen_pdf_is_rgb_trim_and_fully_embedded(tmp_path):
                 assert ext in {"ttf", "otf"}, fonts
     finally:
         document.close()
+
+
+@pytest.mark.parametrize("target_kind", ["container", "package", "nav", "page"])
+def test_epub_validator_rejects_doctype_declarations(tmp_path, target_kind):
+    _structure, pages, images, cover = _build_book(tmp_path)
+    valid = Path(EbookService.create_epub(
+        "Luna and the Lantern Forest",
+        output_path=str(tmp_path / f"valid-doctype-{target_kind}.epub"),
+        pages=pages,
+        page_images=images,
+        cover_image=cover,
+        strict=False,
+    ))
+    hostile = tmp_path / f"hostile-doctype-{target_kind}.epub"
+    with zipfile.ZipFile(valid) as source:
+        names = source.namelist()
+        targets = {
+            "container": "META-INF/container.xml",
+            "package": "OEBPS/content.opf",
+            "nav": "OEBPS/nav.xhtml",
+            "page": next(
+                name for name in names
+                if name.endswith(".xhtml") and name != "OEBPS/nav.xhtml"
+            ),
+        }
+        member = targets[target_kind]
+        hostile_xml = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE root [<!ENTITY injected "forbidden">]>'
+            b'<root>&injected;</root>'
+        )
+        with zipfile.ZipFile(hostile, "w") as target:
+            for item in source.infolist():
+                data = hostile_xml if item.filename == member else source.read(item.filename)
+                target.writestr(item, data)
+
+    report = EbookService.validate_epub_fxl(str(hostile), run_epubcheck=False)
+    assert report["passed"] is False
+    assert any("unsafe XML rejected" in error for error in report["errors"])
+
+
+def test_screen_pdf_cache_hash_is_not_used_for_security(monkeypatch, tmp_path):
+    source = tmp_path / "screen-source.png"
+    Image.new("RGB", (32, 24), "#6688AA").save(source)
+    original = render_service_module.hashlib.sha1
+    observed = {}
+
+    def tracked_sha1(data=b"", *, usedforsecurity=True):
+        observed["usedforsecurity"] = usedforsecurity
+        return original(data, usedforsecurity=usedforsecurity)
+
+    monkeypatch.setattr(render_service_module.hashlib, "sha1", tracked_sha1)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    output = RenderService._compressed_screen_image(str(source), cache, 64, 64)
+    assert Path(output).exists()
+    assert observed["usedforsecurity"] is False
+
+
+def test_numpy_vector_hash_is_not_used_for_security(monkeypatch, tmp_path):
+    monkeypatch.setenv("VECTOR_DB_PATH", str(tmp_path / "vectors" / "index.faiss"))
+    monkeypatch.setenv("VECTOR_METADATA_PATH", str(tmp_path / "vectors" / "metadata.json"))
+    original = vector_service_module.hashlib.md5
+    observed = []
+
+    def tracked_md5(data=b"", *, usedforsecurity=True):
+        observed.append(usedforsecurity)
+        return original(data, usedforsecurity=usedforsecurity)
+
+    monkeypatch.setattr(vector_service_module.hashlib, "md5", tracked_md5)
+    vector = VectorService()._hash_embed(["TaleForge storybook"])
+    assert vector.shape == (1, 384)
+    assert observed and all(value is False for value in observed)
+
+
+def test_docx_ingest_rejects_doctype_declarations():
+    payload = io.BytesIO()
+    hostile_document = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE document [<!ENTITY injected "unexpected text">]>'
+        b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        b'<w:body><w:p><w:r><w:t>&injected;</w:t></w:r></w:p></w:body></w:document>'
+    )
+    with zipfile.ZipFile(payload, "w") as archive:
+        archive.writestr("word/document.xml", hostile_document)
+
+    with pytest.raises(StoryIngestError, match="unsafe XML"):
+        StoryIngestService._docx_text(payload.getvalue())
+
+
+
+def test_huggingface_revision_requires_immutable_commit_in_strict_mode(monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
+    with pytest.raises(RuntimeError, match="40-character commit SHA"):
+        resolve_hf_revision("TALEFORGE_TEST_REVISION")
+
+    monkeypatch.setenv("TALEFORGE_TEST_REVISION", "main")
+    with pytest.raises(RuntimeError, match="40-character commit SHA"):
+        resolve_hf_revision("TALEFORGE_TEST_REVISION")
+
+    commit = "a" * 40
+    monkeypatch.setenv("TALEFORGE_TEST_REVISION", commit)
+    assert resolve_hf_revision("TALEFORGE_TEST_REVISION") == commit
+
+
+def test_huggingface_revision_uses_development_default_when_not_strict(monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "false")
+    monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
+    assert resolve_hf_revision("TALEFORGE_TEST_REVISION") == "main"
+
+
+def test_huggingface_revision_resolves_latest_commit_once_in_strict_mode(monkeypatch):
+    commit = "b" * 40
+
+    class _RepoInfo:
+        sha = commit
+
+    class _Api:
+        def __init__(self):
+            self.kwargs = None
+
+        def repo_info(self, **kwargs):
+            self.kwargs = kwargs
+            return _RepoInfo()
+
+    api = _Api()
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.delenv("TALEFORGE_TEST_REVISION", raising=False)
+    resolved = resolve_hf_revision(
+        "TALEFORGE_TEST_REVISION",
+        repo_id="org/private-data",
+        repo_type="dataset",
+        api=api,
+    )
+    assert resolved == commit
+    assert api.kwargs == {"repo_id": "org/private-data", "repo_type": "dataset"}

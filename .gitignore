@@ -73,6 +73,7 @@ vector_store/*
 # Test
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
 
 # Node

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -159,18 +160,44 @@ class _ReferenceEngine(ImageEngineService):
         )
 
 
-def test_reference_pack_requires_and_records_all_views_and_variants(tmp_path):
-    manifest = CharacterReferenceService(
-        engine=_ReferenceEngine(), strict=False
-    ).generate(
+def test_unavailable_image_provider_is_a_blocked_reference_gate(tmp_path):
+    class UnavailableEngine(_ReferenceEngine):
+        @property
+        def available(self) -> bool:
+            return False
+
+    service = CharacterReferenceService(engine=UnavailableEngine(), strict=False)
+    manifest = service.generate(
         _book(),
         str(tmp_path / "references"),
         approve=True,
-        copy_to_training=False,
+        copy_to_training=True,
+    )
+
+    assert manifest["approved"] is False
+    assert manifest["approval"]["status"] == "blocked_quality_gate"
+    assert manifest["approval"]["approved_by"] is None
+    assert manifest["training_copy_requested"] is True
+
+
+def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path, monkeypatch):
+    training_root = tmp_path / "training"
+    monkeypatch.setattr(
+        "app.services.character_reference_service.TRAINING_ROOT", training_root
+    )
+    service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
+    manifest_path = tmp_path / "references" / "reference_manifest.json"
+    manifest = service.generate(
+        _book(),
+        str(manifest_path.parent),
+        approve=True,
+        copy_to_training=True,
         max_retries=1,
         seed_base=7000,
     )
-    assert manifest["approved"] is True
+    assert manifest["approved"] is False
+    assert manifest["approval"]["status"] == "pending_human_review"
+    assert manifest["approval"]["approved_by"] is None
     assert len(manifest["characters"]) == 2
     for character in manifest["characters"]:
         assert character["passed"] is True
@@ -181,6 +208,45 @@ def test_reference_pack_requires_and_records_all_views_and_variants(tmp_path):
         }
     assert Path(manifest["sheet"]["path"]).exists()
     assert manifest["sheet"]["quality"]["passed"] is True
+    assert not training_root.exists(), "unreviewed images must not enter the training set"
+
+    approved = service.approve_manifest(
+        str(manifest_path),
+        approved_by="human-reviewer",
+        confirm_visual_review=True,
+        copy_to_training=True,
+    )
+    assert list(training_root.rglob("*.png"))
+    assert approved["approved"] is True
+    assert approved["approval"]["status"] == "approved"
+    assert approved["approval"]["approved_by"] == "human-reviewer"
+    assert approved["approval"]["asset_fingerprint"]
+    assert approved["approval"]["method"] == "human_review"
+    assert Path(manifest_path).exists()
+
+
+def test_reference_approval_requires_explicit_visual_confirmation(tmp_path):
+    manifest_path = tmp_path / "reference_manifest.json"
+    manifest_path.write_text(
+        json.dumps({"approved": False, "characters": [], "sheet": {}}),
+        encoding="utf-8",
+    )
+    service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
+    with pytest.raises(ValueError, match="explicit visual review confirmation"):
+        service.approve_manifest(
+            str(manifest_path), approved_by="human-reviewer"
+        )
+
+
+def test_reference_approval_rejects_missing_reviewer_identity(tmp_path):
+    manifest_path = tmp_path / "reference_manifest.json"
+    manifest_path.write_text(
+        json.dumps({"approved": False, "characters": [], "sheet": {}}),
+        encoding="utf-8",
+    )
+    service = CharacterReferenceService(engine=_ReferenceEngine(), strict=False)
+    with pytest.raises(ValueError, match="reviewer identity is required"):
+        service.approve_manifest(str(manifest_path), approved_by="  ")
 
 
 def test_compiler_keeps_all_character_tokens_when_clipping():
@@ -783,3 +849,122 @@ def test_character_reference_prompt_requests_soft_studio_lighting():
         assert "soft" in prompt.positive and "diffused" in prompt.positive
         assert "plain seamless light grey background" in prompt.positive
         assert "crushed shadows" in prompt.negative
+
+
+# -------------------------------------------------------- Diffusers adapter
+class _MaskTensor:
+    shape = (1, 1, 64, 64)
+
+    def __init__(self):
+        self.reshape_args = None
+        self.reshaped = object()
+
+    def reshape(self, *shape):
+        self.reshape_args = shape
+        return self.reshaped
+
+
+def test_kaggle_full_auto_pins_the_supported_diffusers_mask_api():
+    source = (
+        ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    ).read_text(encoding="utf-8")
+    assert '"diffusers==0.43.0"' in source
+
+
+def _fake_torch(monkeypatch):
+    class Generator:
+        def __init__(self, device):
+            self.device = device
+
+        def manual_seed(self, seed):
+            self.seed = seed
+            return self
+
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(Generator=Generator))
+
+
+class _CapturingDiffusersPipeline:
+    def __init__(self, raises_type_error=False):
+        self.calls = []
+        self.scales = []
+        self.raises_type_error = raises_type_error
+
+    def set_ip_adapter_scale(self, scale):
+        self.scales.append(scale)
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.raises_type_error:
+            raise TypeError("cross_attention_kwargs is not accepted")
+        return SimpleNamespace(images=[Image.new("RGB", (64, 64), "#557799")])
+
+
+def _diffusers_test_engine(monkeypatch, pipeline, masks):
+    _fake_torch(monkeypatch)
+    engine = ImageEngineService()
+    engine.provider = "diffusers"
+    engine.model = "test/model"
+    engine.ip_adapter = "test/adapter"
+    engine.ip_adapter_scale = 0.72
+    engine.device = "cpu"
+    engine.max_side = 512
+    engine.controlnet = ""
+    engine._load_diffusers_pipeline = lambda: pipeline
+    reference = object()
+    engine._ip_adapter_kwargs = lambda *_args, **_kwargs: (
+        {"ip_adapter_image": reference}, 0.72
+    )
+    engine._ip_adapter_masks = lambda *_args, **_kwargs: masks
+    return engine, reference
+
+
+def test_diffusers_passes_ip_adapter_masks_through_cross_attention_kwargs(monkeypatch):
+    masks = _MaskTensor()
+    pipeline = _CapturingDiffusersPipeline()
+    engine, reference = _diffusers_test_engine(monkeypatch, pipeline, masks)
+
+    result = engine._diffusers(
+        "a character in a forest",
+        "blurry",
+        512,
+        512,
+        20,
+        5.0,
+        1234,
+        reference_image_path="reference.png",
+        shot_spec={"subject_mask": [0.2, 0.1, 0.8, 0.9]},
+    )
+
+    assert result["bytes"].startswith(b"\x89PNG")
+    assert len(pipeline.calls) == 1
+    call = pipeline.calls[0]
+    assert call["ip_adapter_image"] is reference
+    assert "ip_adapter_masks" not in call
+    assert call["cross_attention_kwargs"] == {
+        "ip_adapter_masks": [masks.reshaped]
+    }
+    assert masks.reshape_args == (1, 1, 64, 64)
+    assert result["meta"]["ip_adapter_masked"] is True
+
+
+def test_diffusers_does_not_retry_by_dropping_ip_adapter_after_type_error(monkeypatch):
+    masks = _MaskTensor()
+    pipeline = _CapturingDiffusersPipeline(raises_type_error=True)
+    engine, reference = _diffusers_test_engine(monkeypatch, pipeline, masks)
+
+    with pytest.raises(RuntimeError, match="IP-Adapter reference was retained"):
+        engine._diffusers(
+            "a character in a forest",
+            "blurry",
+            512,
+            512,
+            20,
+            5.0,
+            1234,
+            reference_image_path="reference.png",
+            shot_spec={"subject_mask": [0.2, 0.1, 0.8, 0.9]},
+        )
+
+    assert len(pipeline.calls) == 1
+    assert pipeline.calls[0]["ip_adapter_image"] is reference
+    assert pipeline.calls[0]["cross_attention_kwargs"]["ip_adapter_masks"] == [masks.reshaped]

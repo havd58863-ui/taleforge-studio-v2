@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from hf_revision import resolve_hf_revision
+
 
 def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
@@ -100,7 +102,15 @@ class OutputHistoryService:
             snapshot.error = "Hugging Face history is unavailable (no token or client)"
             return snapshot
         try:
-            files = api.list_repo_files(self.repo_id, repo_type=self.repo_type)
+            revision = resolve_hf_revision(
+                "HF_OUTPUT_HISTORY_REVISION",
+                repo_id=self.repo_id,
+                repo_type=self.repo_type,
+                api=api,
+            )
+            files = api.list_repo_files(
+                self.repo_id, repo_type=self.repo_type, revision=revision
+            )
         except Exception as exc:  # noqa: BLE001 - history is advisory, not a hard blocker
             snapshot.error = f"{type(exc).__name__}: {exc}"
             return snapshot
@@ -120,6 +130,7 @@ class OutputHistoryService:
                     filename=path,
                     repo_type=self.repo_type,
                     token=self.token,
+                    revision=revision,
                 )
                 payload = json.loads(Path(local).read_text(encoding="utf-8"))
                 if not isinstance(payload, dict):

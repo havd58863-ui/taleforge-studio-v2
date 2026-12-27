@@ -22,11 +22,13 @@ import json
 import os
 import time
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
+
+import requests
 
 USER_AGENT = "TaleForgeStudio/1.0 (children's book market research; contact: owner)"
 
@@ -246,15 +248,33 @@ class MarketDataService:
     # -------------------------------------------------------------- openlibrary
     @staticmethod
     def _http_json(url: str, timeout: int = 45, retries: int = 3) -> Dict[str, Any]:
+        parsed = urlsplit(url)
+        trusted_hosts = {"openlibrary.org", "www.googleapis.com"}
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname not in trusted_hosts
+            or parsed.username
+            or parsed.password
+        ):
+            raise ValueError("market data requests require trusted HTTPS catalogue URLs")
+
         last: Optional[Exception] = None
-        for attempt in range(retries):
+        for attempt in range(max(1, retries)):
             try:
-                request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(request, timeout=timeout) as handle:
-                    return json.load(handle)
-            except Exception as exc:
+                response = requests.get(
+                    url,
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=timeout,
+                )
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict):
+                    raise ValueError("catalogue API returned a non-object JSON payload")
+                return payload
+            except requests.RequestException as exc:
                 last = exc
-                time.sleep(1.5 * (attempt + 1))
+                if attempt + 1 < max(1, retries):
+                    time.sleep(1.5 * (attempt + 1))
         raise RuntimeError(f"request failed: {url} ({last})")
 
     def fetch_openlibrary(self, subjects: Optional[Iterable[str]] = None, pages: int = 4,

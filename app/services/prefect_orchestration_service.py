@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import logging
 import os
-import urllib.error
-import urllib.request
+from importlib import import_module
 from typing import Any, Callable, Dict, Iterable, List, Tuple
+from urllib.parse import urlsplit
 
 LOGGER = logging.getLogger(__name__)
 Stage = Tuple[str, Callable[[], Any]]
@@ -21,27 +21,54 @@ class PrefectOrchestrationService:
     """Run a list of named stages sequentially, recording them when possible."""
 
     @staticmethod
-    def _prefect_available() -> bool:
+    def _prefect_api_reachable(api_url: str) -> bool:
+        """Probe a configured Prefect API without following unsafe URL schemes."""
+        api_url = api_url.strip().rstrip("/")
+        parsed = urlsplit(api_url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            return False
+        requests = import_module("requests")
+        try:
+            response = requests.get(
+                f"{api_url}/health",
+                headers={"User-Agent": "TaleForge-Prefect-Preflight"},
+                timeout=1.5,
+            )
+            return 200 <= response.status_code < 300
+        except requests.RequestException:
+            return False
+
+    @staticmethod
+    def _configured_prefect_api_url() -> str:
+        """Read an explicit URL from the environment or Prefect's active profile."""
+        api_url = os.getenv("PREFECT_API_URL", "").strip()
+        if api_url:
+            return api_url
+        try:
+            setting = import_module("prefect.settings").PREFECT_API_URL
+            return str(setting.value() or "").strip()
+        except (ImportError, AttributeError):
+            return ""
+
+    @classmethod
+    def _prefect_available(cls) -> bool:
         try:
             from prefect import flow, task  # noqa: F401
             from prefect.task_runners import ThreadPoolTaskRunner  # noqa: F401
         except ImportError:
             return False
 
-        # When the Colab bootstrap pins the flow to a persistent local API,
-        # do not choose Prefect if its server is not actually reachable. A
-        # normal local run without PREFECT_API_URL may use Prefect's ephemeral
-        # server, so that mode remains available.
-        api_url = os.getenv("PREFECT_API_URL", "").strip().rstrip("/")
+        # Resolve profile settings too: otherwise a saved external API URL can
+        # bypass this health check and cause a production job to stall/fail.
+        api_url = cls._configured_prefect_api_url()
         if api_url:
-            request = urllib.request.Request(
-                f"{api_url}/health", headers={"User-Agent": "TaleForge-Prefect-Preflight"}
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=1.5) as response:
-                    return 200 <= response.status < 300
-            except (OSError, urllib.error.URLError, TimeoutError):
-                return False
+            return cls._prefect_api_reachable(api_url)
+        # With no configured URL, Prefect may create its ephemeral local API.
         return True
 
     @classmethod

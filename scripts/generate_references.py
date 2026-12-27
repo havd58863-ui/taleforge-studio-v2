@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate and approve the professional character reference pack.
+"""Generate a professional character reference pack for later human approval.
 
     python scripts/generate_references.py \
       --book assets/manuscripts/luna_and_the_lantern_forest.json \
@@ -30,8 +30,9 @@ def main() -> int:
     parser.add_argument("--book", required=True, help="manuscript JSON with characters")
     parser.add_argument("--out", required=True, help="reference pack output folder")
     parser.add_argument("--approve", action="store_true",
-                        help="mark the pack approved only if every measured check passes")
-    parser.add_argument("--copy-to-training", action="store_true", default=True)
+                        help="request human review after automated checks; does not approve the pack")
+    parser.add_argument("--copy-to-training", action="store_true", default=True,
+                        help="request training export after later human approval")
     parser.add_argument("--no-copy-to-training", action="store_true")
     parser.add_argument("--max-retries", type=int, default=2)
     parser.add_argument("--seed", type=int, default=7000)
@@ -64,9 +65,12 @@ def main() -> int:
     print(f"sheet          : {sheet.get('path')}")
     print(f"sheet gate     : {(sheet.get('quality') or {}).get('passed')}")
     print(f"manifest       : {Path(args.out) / 'reference_manifest.json'}")
-    if args.approve and not manifest.get("approved"):
-        print("reference approval failed; see reference_manifest.json")
+    approval_status = (manifest.get("approval") or {}).get("status")
+    if approval_status == "blocked_quality_gate":
+        print("reference generation failed its automated quality gate; see reference_manifest.json")
         return 2
+    if approval_status == "pending_human_review":
+        print("human visual review is required before this reference pack can be used for publication")
     return 0
 
 
