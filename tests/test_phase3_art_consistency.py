@@ -188,7 +188,9 @@ def test_reference_pack_requires_human_approval_and_records_all_views(tmp_path):
 
 
     approved = service.approve_manifest(
-        str(manifest_path), approved_by="human-reviewer"
+        str(manifest_path),
+        approved_by="human-reviewer",
+        confirm_visual_review=True,
     )
     assert approved["approved"] is True
     assert approved["approval"]["status"] == "approved"
