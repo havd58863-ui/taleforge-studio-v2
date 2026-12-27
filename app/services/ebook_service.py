@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
+
 from PIL import Image, ImageDraw, ImageOps
 
 from app.config import strict_production_enabled
@@ -41,6 +44,14 @@ FONT_CSS_FAMILIES = {
 
 class EbookValidationError(RuntimeError):
     """Raised when an EPUB 3 Fixed-Layout package fails a normative check."""
+
+
+def _parse_xml(payload: bytes) -> ET.Element:
+    """Parse an EPUB XML member while rejecting DTDs and entity declarations."""
+    try:
+        return DefusedET.fromstring(payload)
+    except DefusedXmlException as exc:
+        raise ET.ParseError(f"unsafe XML rejected: {exc}") from exc
 
 
 def _local(tag: str) -> str:
@@ -651,7 +662,7 @@ class EbookService:
                     errors.append(f"missing {required}")
             if "META-INF/container.xml" in names:
                 try:
-                    container = ET.fromstring(archive.read("META-INF/container.xml"))
+                    container = _parse_xml(archive.read("META-INF/container.xml"))
                     rootfiles = [el for el in container.iter() if _local(el.tag) == "rootfile"]
                     if not rootfiles or rootfiles[0].attrib.get("full-path") != "OEBPS/content.opf":
                         errors.append("container.xml rootfile must point to OEBPS/content.opf")
