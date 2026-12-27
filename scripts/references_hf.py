@@ -17,6 +17,7 @@ import json
 import os
 import shutil
 import sys
+from importlib import import_module
 from pathlib import Path
 
 
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from hf_revision import resolve_hf_revision
+resolve_hf_revision = import_module("hf_revision").resolve_hf_revision
 
 
 def _api(token: str):
