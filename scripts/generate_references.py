@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate and approve the professional character reference pack.
+"""Generate a professional character reference pack for later human approval.
 
     python scripts/generate_references.py \
       --book assets/manuscripts/luna_and_the_lantern_forest.json \
@@ -31,7 +31,8 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="reference pack output folder")
     parser.add_argument("--approve", action="store_true",
                         help="request human review after automated checks; does not approve the pack")
-    parser.add_argument("--copy-to-training", action="store_true", default=True)
+    parser.add_argument("--copy-to-training", action="store_true", default=True,
+                        help="request training export after later human approval")
     parser.add_argument("--no-copy-to-training", action="store_true")
     parser.add_argument("--max-retries", type=int, default=2)
     parser.add_argument("--seed", type=int, default=7000)
