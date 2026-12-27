@@ -595,6 +595,7 @@ def test_ip_adapter_uses_vit_h_image_encoder(monkeypatch):
     engine._pipe = None
 
     assert engine._load_diffusers_pipeline() is pipe
+    assert calls["from_pretrained"][1]["revision"] == pinned_sha
     assert calls["adapter"] == "h94/IP-Adapter"
     assert calls["adapter_kwargs"]["subfolder"] == "sdxl_models"
     assert calls["adapter_kwargs"]["weight_name"] == "ip-adapter-plus_sdxl_vit-h.safetensors"
@@ -608,6 +609,79 @@ def test_ip_adapter_uses_vit_h_image_encoder(monkeypatch):
     assert calls["scale"] == 0.75
     assert calls["device"] == "cpu"
     assert calls["vae_slicing"] is True
+
+
+def test_diffusers_controlnet_and_base_model_use_immutable_revisions(monkeypatch):
+    import types
+    import app.services.image_engine_service as image_engine_module
+
+    pinned_sha = "b" * 40
+    resolver_calls = []
+
+    def fake_resolver(repo_id, **kwargs):
+        resolver_calls.append((repo_id, kwargs.get("repo_type")))
+        return pinned_sha
+
+    monkeypatch.setattr(image_engine_module, "resolve_hf_revision", fake_resolver)
+    calls = {}
+
+    class FakeVae:
+        def enable_slicing(self):
+            return None
+
+    class FakePipe:
+        vae = FakeVae()
+
+        def to(self, device):
+            calls["device"] = device
+
+        def set_progress_bar_config(self, **kwargs):
+            calls["progress"] = kwargs
+
+    pipe = FakePipe()
+
+    class FakeControlNet:
+        @staticmethod
+        def from_pretrained(repo_id, **kwargs):
+            calls["controlnet"] = (repo_id, kwargs)
+            return "controlnet"
+
+    class FakeControlPipeline:
+        @staticmethod
+        def from_pretrained(repo_id, **kwargs):
+            calls["pipeline"] = (repo_id, kwargs)
+            return pipe
+
+    fake_torch = types.SimpleNamespace(float16=object(), float32=object())
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(
+        sys.modules,
+        "diffusers",
+        types.SimpleNamespace(
+            ControlNetModel=FakeControlNet,
+            StableDiffusionXLControlNetPipeline=FakeControlPipeline,
+        ),
+    )
+
+    engine = ImageEngineService()
+    engine.model = "stabilityai/stable-diffusion-xl-base-1.0"
+    engine.controlnet = "diffusers/controlnet-canny-sdxl-1.0"
+    engine.device = "cpu"
+    engine.dtype = "float16"
+    engine.offload = "none"
+    engine.require_gpu = False
+    engine.style_lora = ""
+    engine.character_lora = ""
+    engine.turbo_lora = ""
+    engine._pipe = None
+
+    assert engine._load_diffusers_pipeline() is pipe
+    assert calls["pipeline"][1]["revision"] == pinned_sha
+    assert calls["controlnet"][1]["revision"] == pinned_sha
+    assert resolver_calls == [
+        ("stabilityai/stable-diffusion-xl-base-1.0", "model"),
+        ("diffusers/controlnet-canny-sdxl-1.0", "model"),
+    ]
 
 
 def test_scene_reference_prefers_single_character_image(tmp_path):
