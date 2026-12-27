@@ -30,9 +30,11 @@ why Bandit may flag code; they are not blanket approvals for future findings.
   faults. They must never bypass editorial, art, print, or publication gates.
 - **B311:** non-cryptographic random values used for placeholder artwork or
   visual variation must never be reused for secrets, tokens, or security.
-- **B405:** ElementTree imports are also used for parser error types and
-  trusted output. Untrusted EPUB and DOCX XML is parsed through
-  `defusedxml.ElementTree`.
+- **B405:** untrusted EPUB and DOCX XML is parsed only through
+  `defusedxml.ElementTree`; the application no longer imports the standard
+  library ElementTree parser in those paths.
+- **B603 (Ghostscript):** PDF inspection passes `-dSAFER` for both ink coverage
+  and TIFF separation commands; a regression test checks both invocations.
 
 ## Specific justified exception
 
