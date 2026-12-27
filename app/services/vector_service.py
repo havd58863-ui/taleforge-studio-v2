@@ -53,7 +53,7 @@ class VectorService:
         matrix = np.zeros((len(texts), EMBED_DIM), dtype="float32")
         for row, text in enumerate(texts):
             for token in _TOKEN_RE.findall(text.lower()):
-                digest = hashlib.md5(token.encode("utf-8")).digest()
+                digest = hashlib.md5(token.encode("utf-8"), usedforsecurity=False).digest()
                 idx = int.from_bytes(digest[:4], "little") % EMBED_DIM
                 sign = 1.0 if digest[4] % 2 == 0 else -1.0
                 matrix[row, idx] += sign
