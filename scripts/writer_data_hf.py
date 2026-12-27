@@ -19,6 +19,13 @@ from typing import Any, Dict, List
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in __import__("sys").path:
+    __import__("sys").path.insert(0, str(_REPO_ROOT))
+
+from app.services.huggingface_revision_service import resolve_hf_revision
+
+
 def _load(path: Path) -> List[Dict[str, Any]]:
     if not path.exists():
         return []
@@ -58,6 +65,7 @@ def upload(args: argparse.Namespace) -> int:
     api = HfApi(token=token)
     repo = args.repo or DEFAULT_REPO
     api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
+    revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
     if args.raw:
         api.upload_file(
             path_or_fileobj=str(path),
@@ -75,6 +83,7 @@ def upload(args: argparse.Namespace) -> int:
             filename=args.path_in_repo or "writer_feedback.jsonl",
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         for line in Path(cached).read_text(encoding="utf-8").splitlines():
             try:
@@ -115,8 +124,10 @@ def download(args: argparse.Namespace) -> int:
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
         raise SystemExit("HF_TOKEN is required")
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import HfApi, hf_hub_download
 
+    api = HfApi(token=token)
+    revision = resolve_hf_revision(args.repo or DEFAULT_REPO, repo_type="dataset", token=token, api=api)
     target = Path(args.out)
     target.parent.mkdir(parents=True, exist_ok=True)
     local = hf_hub_download(
