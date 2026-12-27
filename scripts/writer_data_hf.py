@@ -66,7 +66,6 @@ def upload(args: argparse.Namespace) -> int:
     api = HfApi(token=token)
     repo = args.repo or DEFAULT_REPO
     api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
-    revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
     if args.raw:
         api.upload_file(
             path_or_fileobj=str(path),
@@ -78,10 +77,13 @@ def upload(args: argparse.Namespace) -> int:
         print(f"uploaded {path} to {repo}/{args.path_in_repo or path.name}")
         return 0
     remote: List[Dict[str, Any]] = []
-    try:
+    remote_name = args.path_in_repo or "writer_feedback.jsonl"
+    remote_files = api.list_repo_files(repo_id=repo, repo_type="dataset")
+    if remote_name in remote_files:
+        revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
         cached = hf_hub_download(
             repo_id=repo,
-            filename=args.path_in_repo or "writer_feedback.jsonl",
+            filename=remote_name,
             repo_type="dataset",
             token=token,
             revision=revision,
@@ -93,8 +95,6 @@ def upload(args: argparse.Namespace) -> int:
                 continue
             if isinstance(item, dict):
                 remote.append(item)
-    except Exception:  # noqa: BLE001 - first upload has no remote file
-        remote = []
     merged: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for item in [*remote, *_load(path)]:
