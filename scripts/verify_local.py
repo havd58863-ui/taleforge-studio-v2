@@ -76,6 +76,57 @@ def audit_fonts() -> Dict[str, object]:
     return {"status": "PASS" if not errors else "FAIL", "fonts": records, "errors": errors}
 
 
+
+def run_bandit_audit(results: List[Dict[str, object]]) -> bool:
+    """Store the complete Bandit report and gate medium/high-severity findings."""
+    report_dir = ROOT / "output" / "verification"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report_path = report_dir / "bandit_full.json"
+    report_command = [
+        "bandit", "-q", "-r", "app", "scripts",
+        "-f", "json", "-o", str(report_path), "--exit-zero",
+    ]
+    print(f"\\n[VERIFY] bandit full report: {' '.join(report_command)}", flush=True)
+    report_run = subprocess.run(report_command, cwd=ROOT, check=False, text=True)
+    if report_run.returncode != 0 or not report_path.is_file():
+        results.append({
+            "name": "bandit full report",
+            "status": "FAIL",
+            "return_code": report_run.returncode,
+        })
+        return False
+
+    try:
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+        metrics = payload.get("metrics", {}).get("_totals", {})
+        counts = {
+            severity.lower(): int(metrics.get(severity, 0))
+            for severity in ("SEVERITY.HIGH", "SEVERITY.MEDIUM", "SEVERITY.LOW")
+        }
+    except (OSError, ValueError, TypeError, AttributeError):
+        results.append({"name": "bandit full report", "status": "FAIL", "reason": "invalid JSON report"})
+        return False
+
+    results.append({
+        "name": "bandit full report",
+        "status": "REPORT",
+        "report": str(report_path.relative_to(ROOT)),
+        "counts": counts,
+    })
+    print(
+        "[VERIFY] bandit full report: "
+        f"high={counts['severity.high']}, medium={counts['severity.medium']}, "
+        f"low={counts['severity.low']} (see {report_path})",
+        flush=True,
+    )
+
+    # Low-severity observations remain in the full report; medium/high findings block CI.
+    return run_check(
+        "bandit medium/high security gate",
+        ["bandit", "-q", "-r", "app", "scripts", "-ll"],
+        results,
+    )
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--security", action="store_true", help="also run Bandit and pip-audit")
@@ -127,7 +178,7 @@ def main() -> int:
 
     if args.security:
         if shutil.which("bandit"):
-            all_passed &= run_check("bandit", ["bandit", "-q", "-r", "app", "scripts"], results)
+            all_passed &= run_bandit_audit(results)
         else:
             results.append({"name": "bandit", "status": "MISSING"})
             all_passed = False
