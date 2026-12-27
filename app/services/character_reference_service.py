@@ -13,6 +13,7 @@ import json
 import shutil
 import traceback
 from datetime import datetime, timezone
+from app.services.reference_manifest_utils import reference_asset_fingerprint
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -236,21 +237,25 @@ class CharacterReferenceService:
             )
 
         sheet = self._compose_sheet(manifest_characters, output)
-        approved = bool(
-            approve
+        quality_ready = bool(
+            manifest_characters
             and all(character["passed"] for character in manifest_characters)
             and sheet["quality"]["passed"]
+            and Path(str(sheet.get("path") or "")).is_file()
         )
         manifest = {
             "schema": "taleforge.character_references.v1",
             "book": book.get("title"),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "engine": self.engine.status(),
-            "approved": approved,
+            "approved": False,
             "approval": {
+                "status": "pending_human_review" if quality_ready else "blocked_quality_gate",
                 "requested": bool(approve),
-                "approved_by": "automated-quality-gate" if approved else None,
-                "approved_at": datetime.now(timezone.utc).isoformat() if approved else None,
+                "approved_by": None,
+                "approved_at": None,
+                "method": None,
+                "asset_fingerprint": None,
                 "checks": {
                     "all_characters": all(
                         character["passed"] for character in manifest_characters
@@ -273,6 +278,76 @@ class CharacterReferenceService:
         (output / "reference_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        return manifest
+
+    @staticmethod
+    def approve_manifest(
+        manifest_path: str,
+        approved_by: str,
+        confirm_visual_review: bool = False,
+    ) -> Dict[str, Any]:
+        """Record an explicit human review of the exact current reference assets."""
+        reviewer = str(approved_by or "").strip()
+        if not reviewer:
+            raise ValueError("reviewer identity is required")
+        if not confirm_visual_review:
+            raise ValueError(
+                "explicit visual review confirmation is required before approval"
+            )
+        path = Path(manifest_path)
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"cannot read reference manifest: {path}") from exc
+
+        characters = manifest.get("characters") or []
+        complete = bool(characters)
+        for character in characters:
+            images = character.get("images") or {}
+            if not character.get("passed"):
+                complete = False
+                break
+            for view in ("close", "medium", "full"):
+                entries = images.get(view) or []
+                if not entries or not any(
+                    entry.get("passed")
+                    and Path(str(entry.get("path") or "")).is_file()
+                    for entry in entries
+                ):
+                    complete = False
+                    break
+            if not complete:
+                break
+        sheet = manifest.get("sheet") or {}
+        sheet_path = Path(str(sheet.get("path") or ""))
+        sheet_ok = bool(
+            (sheet.get("quality") or {}).get("passed") and sheet_path.is_file()
+        )
+        if not complete or not sheet_ok:
+            raise ValueError(
+                "reference pack must pass every character view and the reference-sheet quality gate"
+            )
+
+        fingerprint = reference_asset_fingerprint(manifest)
+        approval = dict(manifest.get("approval") or {})
+        approval.update(
+            {
+                "status": "approved",
+                "approved_by": reviewer,
+                "approved_at": datetime.now(timezone.utc).isoformat(),
+                "method": "human_review",
+                "asset_fingerprint": fingerprint,
+                "visual_review_confirmed": True,
+            }
+        )
+        manifest["approval"] = approval
+        manifest["approved"] = True
+
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        temporary.replace(path)
         return manifest
 
     @staticmethod
