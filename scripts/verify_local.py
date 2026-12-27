@@ -94,10 +94,14 @@ def summarize_bandit(report: Dict[str, object]) -> Dict[str, object]:
             level = str(finding.get("issue_severity", "UNDEFINED")).upper()
             counts[level if level in counts else "UNDEFINED"] += 1
     blocking = counts["MEDIUM"] + counts["HIGH"]
+    scanner_errors = report.get("errors", [])
+    if not isinstance(scanner_errors, list):
+        scanner_errors = ["invalid Bandit errors field"]
     return {
-        "status": "PASS" if blocking == 0 else "FAIL",
+        "status": "PASS" if blocking == 0 and not scanner_errors else "FAIL",
         "severity_counts": counts,
         "blocking_findings": blocking,
+        "scanner_errors": scanner_errors,
         "total_findings": len(findings),
         "policy": "Medium and High findings block; Low findings remain in the attached full report.",
     }
