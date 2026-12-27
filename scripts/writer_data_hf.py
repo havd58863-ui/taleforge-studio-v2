@@ -24,7 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from app.services.huggingface_revision_service import resolve_hf_revision
+from app.services.huggingface_revision_service import resolve_hf_revision  # noqa: E402
 
 
 def _load(path: Path) -> List[Dict[str, Any]]:
