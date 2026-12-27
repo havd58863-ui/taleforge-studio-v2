@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, Iterable, List, Tuple
 
@@ -34,11 +35,14 @@ class PrefectOrchestrationService:
         # server, so that mode remains available.
         api_url = os.getenv("PREFECT_API_URL", "").strip().rstrip("/")
         if api_url:
+            parsed = urllib.parse.urlsplit(api_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
+                return False
             request = urllib.request.Request(
                 f"{api_url}/health", headers={"User-Agent": "TaleForge-Prefect-Preflight"}
             )
             try:
-                with urllib.request.urlopen(request, timeout=1.5) as response:
+                with urllib.request.urlopen(request, timeout=1.5) as response:  # nosec B310 - URL scheme is restricted to HTTP(S) above
                     return 200 <= response.status < 300
             except (OSError, urllib.error.URLError, TimeoutError):
                 return False
