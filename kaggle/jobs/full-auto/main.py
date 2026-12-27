@@ -472,7 +472,6 @@ def _run_scene_probe(out: Path, plan, timings: dict) -> tuple[int, dict]:
             "--out", str(out / "references"),
             "--seed", "7000",
             "--max-retries", "2",
-            "--approve",
         ],
         cwd=REPO,
         env=env,
