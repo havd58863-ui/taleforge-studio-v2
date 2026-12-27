@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from hf_revision import resolve_hf_revision
+
 DEFAULT_PATH = Path(
     os.getenv("TALEFORGE_WRITER_FEEDBACK_PATH", "data/writer_feedback.jsonl")
 )
@@ -165,6 +167,9 @@ class WriterFeedbackService:
             api = HfApi(token=token)
             repo = (repo_id or self.repo_id or DEFAULT_REPO).strip()
             api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
+            revision = resolve_hf_revision(
+                "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset", api=api
+            )
             remote: List[Dict[str, Any]] = []
             try:
                 cached = hf_hub_download(
@@ -172,6 +177,7 @@ class WriterFeedbackService:
                     filename="writer_feedback.jsonl",
                     repo_type="dataset",
                     token=token,
+                    revision=revision,
                 )
                 remote = self._lines(Path(cached))
             except Exception:  # noqa: BLE001 - first upload has no remote file
