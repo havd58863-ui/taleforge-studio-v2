@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -783,3 +784,115 @@ def test_character_reference_prompt_requests_soft_studio_lighting():
         assert "soft" in prompt.positive and "diffused" in prompt.positive
         assert "plain seamless light grey background" in prompt.positive
         assert "crushed shadows" in prompt.negative
+
+
+# -------------------------------------------------------- Diffusers adapter
+class _MaskTensor:
+    shape = (1, 1, 64, 64)
+
+    def __init__(self):
+        self.reshape_args = None
+        self.reshaped = object()
+
+    def reshape(self, *shape):
+        self.reshape_args = shape
+        return self.reshaped
+
+
+def _fake_torch(monkeypatch):
+    class Generator:
+        def __init__(self, device):
+            self.device = device
+
+        def manual_seed(self, seed):
+            self.seed = seed
+            return self
+
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(Generator=Generator))
+
+
+class _CapturingDiffusersPipeline:
+    def __init__(self, raises_type_error=False):
+        self.calls = []
+        self.scales = []
+        self.raises_type_error = raises_type_error
+
+    def set_ip_adapter_scale(self, scale):
+        self.scales.append(scale)
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.raises_type_error:
+            raise TypeError("cross_attention_kwargs is not accepted")
+        return SimpleNamespace(images=[Image.new("RGB", (64, 64), "#557799")])
+
+
+def _diffusers_test_engine(monkeypatch, pipeline, masks):
+    _fake_torch(monkeypatch)
+    engine = ImageEngineService()
+    engine.provider = "diffusers"
+    engine.model = "test/model"
+    engine.ip_adapter = "test/adapter"
+    engine.ip_adapter_scale = 0.72
+    engine.device = "cpu"
+    engine.max_side = 512
+    engine.controlnet = ""
+    engine._load_diffusers_pipeline = lambda: pipeline
+    reference = object()
+    engine._ip_adapter_kwargs = lambda *_args, **_kwargs: (
+        {"ip_adapter_image": reference}, 0.72
+    )
+    engine._ip_adapter_masks = lambda *_args, **_kwargs: masks
+    return engine, reference
+
+
+def test_diffusers_passes_ip_adapter_masks_through_cross_attention_kwargs(monkeypatch):
+    masks = _MaskTensor()
+    pipeline = _CapturingDiffusersPipeline()
+    engine, reference = _diffusers_test_engine(monkeypatch, pipeline, masks)
+
+    result = engine._diffusers(
+        "a character in a forest",
+        "blurry",
+        512,
+        512,
+        20,
+        5.0,
+        1234,
+        reference_image_path="reference.png",
+        shot_spec={"subject_mask": [0.2, 0.1, 0.8, 0.9]},
+    )
+
+    assert result["bytes"].startswith(b"\\x89PNG")
+    assert len(pipeline.calls) == 1
+    call = pipeline.calls[0]
+    assert call["ip_adapter_image"] is reference
+    assert "ip_adapter_masks" not in call
+    assert call["cross_attention_kwargs"] == {
+        "ip_adapter_masks": [masks.reshaped]
+    }
+    assert masks.reshape_args == (1, 1, 64, 64)
+    assert result["meta"]["ip_adapter_masked"] is True
+
+
+def test_diffusers_does_not_retry_by_dropping_ip_adapter_after_type_error(monkeypatch):
+    masks = _MaskTensor()
+    pipeline = _CapturingDiffusersPipeline(raises_type_error=True)
+    engine, reference = _diffusers_test_engine(monkeypatch, pipeline, masks)
+
+    with pytest.raises(RuntimeError, match="IP-Adapter reference was retained"):
+        engine._diffusers(
+            "a character in a forest",
+            "blurry",
+            512,
+            512,
+            20,
+            5.0,
+            1234,
+            reference_image_path="reference.png",
+            shot_spec={"subject_mask": [0.2, 0.1, 0.8, 0.9]},
+        )
+
+    assert len(pipeline.calls) == 1
+    assert pipeline.calls[0]["ip_adapter_image"] is reference
+    assert pipeline.calls[0]["cross_attention_kwargs"]["ip_adapter_masks"] == [masks.reshaped]
