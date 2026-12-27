@@ -65,9 +65,12 @@ def main() -> int:
     print(f"sheet          : {sheet.get('path')}")
     print(f"sheet gate     : {(sheet.get('quality') or {}).get('passed')}")
     print(f"manifest       : {Path(args.out) / 'reference_manifest.json'}")
-    if args.approve and not manifest.get("approved"):
-        print("reference approval failed; see reference_manifest.json")
+    approval_status = (manifest.get("approval") or {}).get("status")
+    if approval_status == "blocked_quality_gate":
+        print("reference generation failed its automated quality gate; see reference_manifest.json")
         return 2
+    if approval_status == "pending_human_review":
+        print("human visual review is required before this reference pack can be used for publication")
     return 0
 
 
