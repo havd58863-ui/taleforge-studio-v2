@@ -1524,14 +1524,25 @@ class ImageEngineService:
             return None
         try:
             from diffusers.image_processor import IPAdapterMaskProcessor
-        except Exception:
-            return None
+        except Exception as exc:
+            raise RuntimeError(
+                "IP-Adapter subject masking requires Diffusers 0.43.0; "
+                "the identity mask cannot be silently omitted"
+            ) from exc
         mask = self._subject_mask(box, width, height)
         try:
             processor = IPAdapterMaskProcessor()
-            return processor.preprocess([mask])
-        except Exception:
-            return None
+            masks = processor.preprocess([mask], height=height, width=width)
+        except Exception as exc:
+            raise RuntimeError(
+                "IP-Adapter subject mask preprocessing failed; refusing to generate "
+                "a page without the requested subject mask"
+            ) from exc
+        if not hasattr(masks, "shape") or len(masks.shape) != 4:
+            raise RuntimeError(
+                "IP-Adapter mask processor returned an invalid tensor; expected a 4D mask batch"
+            )
+        return masks
 
     def _diffusers(
         self,
@@ -1575,7 +1586,12 @@ class ImageEngineService:
         kwargs.update(adapter_kwargs)
         masks = self._ip_adapter_masks(shot_spec, gen_w, gen_h)
         if masks is not None:
-            kwargs["ip_adapter_masks"] = masks
+            # Diffusers 0.43.0 expects one mask tensor per adapter image in
+            # cross_attention_kwargs, with an explicit adapter batch dimension.
+            masks = [
+                masks.reshape(1, masks.shape[0], masks.shape[2], masks.shape[3])
+            ]
+            kwargs["cross_attention_kwargs"] = {"ip_adapter_masks": masks}
         if adapter_scale is not None:
             pipe.set_ip_adapter_scale(adapter_scale)
         if self.controlnet:
@@ -1591,10 +1607,15 @@ class ImageEngineService:
 
         try:
             image = pipe(**kwargs).images[0]
-        except TypeError:
-            kwargs.pop("ip_adapter_image", None)
-            kwargs.pop("ip_adapter_masks", None)
-            image = pipe(**kwargs).images[0]
+        except TypeError as exc:
+            if "ip_adapter_image" in kwargs:
+                raise RuntimeError(
+                    "Diffusers rejected the IP-Adapter call; the IP-Adapter reference was retained. "
+                    "Check the pinned Diffusers version and adapter signature before retrying."
+                ) from exc
+            raise RuntimeError(
+                f"Diffusers pipeline call rejected its generation arguments: {exc}"
+            ) from exc
 
         buffer = io.BytesIO()
         image.save(buffer, format="PNG", dpi=(300, 300))
