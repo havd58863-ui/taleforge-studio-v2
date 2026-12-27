@@ -144,7 +144,7 @@ def install_ml_dependencies() -> None:
     run(
         [
             sys.executable, "-m", "pip", "install", "-q",
-            "diffusers>=0.31", "transformers>=4.44", "accelerate>=0.34",
+            "diffusers==0.43.0", "transformers>=4.44", "accelerate>=0.34",
             "safetensors", "peft", "huggingface_hub>=0.26,<1",
             "spandrel>=0.4,<0.5", "einops", "language_tool_python>=2.9",
         ],
