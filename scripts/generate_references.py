@@ -30,7 +30,7 @@ def main() -> int:
     parser.add_argument("--book", required=True, help="manuscript JSON with characters")
     parser.add_argument("--out", required=True, help="reference pack output folder")
     parser.add_argument("--approve", action="store_true",
-                        help="mark the pack approved only if every measured check passes")
+                        help="request human review after automated checks; does not approve the pack")
     parser.add_argument("--copy-to-training", action="store_true", default=True)
     parser.add_argument("--no-copy-to-training", action="store_true")
     parser.add_argument("--max-retries", type=int, default=2)
