@@ -79,10 +79,19 @@ def test_prefect_rejects_non_http_api_url_before_request(monkeypatch):
 
 def test_prefect_rejects_credentials_in_api_url_before_request(monkeypatch):
     prefect = types.ModuleType("prefect")
-    prefect.flow = lambda *args, **kwargs: None
-    prefect.task = lambda *args, **kwargs: None
+    prefect.__path__ = []
+
+    def fake_flow(*args, **kwargs):
+        return None
+
+    def fake_task(*args, **kwargs):
+        return None
+
+    prefect.flow = fake_flow
+    prefect.task = fake_task
     runners = types.ModuleType("prefect.task_runners")
     runners.ThreadPoolTaskRunner = type("ThreadPoolTaskRunner", (), {})
+    prefect.task_runners = runners
     monkeypatch.setitem(sys.modules, "prefect", prefect)
     monkeypatch.setitem(sys.modules, "prefect.task_runners", runners)
     monkeypatch.setenv("PREFECT_API_URL", "https://user:pass@example.invalid:4200/api")
