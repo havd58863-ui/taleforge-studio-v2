@@ -547,6 +547,9 @@ def test_ip_adapter_uses_vit_h_image_encoder(monkeypatch):
         def set_progress_bar_config(self, **kwargs):
             calls["progress"] = kwargs
 
+        def load_lora_weights(self, lora, **kwargs):
+            calls.setdefault("loras", []).append((lora, kwargs))
+
     pipe = FakePipe()
 
     class FakeSDXLPipeline:
@@ -670,7 +673,7 @@ def test_diffusers_controlnet_and_base_model_use_immutable_revisions(monkeypatch
     engine.dtype = "float16"
     engine.offload = "none"
     engine.require_gpu = False
-    engine.style_lora = ""
+    engine.style_lora = "org/picturebook-style-lora"
     engine.character_lora = ""
     engine.turbo_lora = ""
     engine._pipe = None
@@ -681,7 +684,9 @@ def test_diffusers_controlnet_and_base_model_use_immutable_revisions(monkeypatch
     assert resolver_calls == [
         ("stabilityai/stable-diffusion-xl-base-1.0", "model"),
         ("diffusers/controlnet-canny-sdxl-1.0", "model"),
+        ("org/picturebook-style-lora", "model"),
     ]
+    assert calls["loras"] == [("org/picturebook-style-lora", {"revision": pinned_sha})]
 
 
 def test_scene_reference_prefers_single_character_image(tmp_path):
