@@ -77,6 +77,90 @@ def _book() -> dict:
 
 
 # --------------------------------------------------------------- character flow
+def test_scene_probe_may_compile_with_pending_human_references_only_for_selected_pages(tmp_path):
+    book_path = tmp_path / "book.json"
+    book_path.write_text(json.dumps(_book()), encoding="utf-8")
+    sheet = Path(_write_art(tmp_path / "reference_sheet.png", size=(640, 800)))
+    manifest = tmp_path / "reference_manifest.json"
+    manifest.write_text(
+        json.dumps({
+            "approved": False,
+            "approval": {
+                "status": "pending_human_review",
+                "checks": {
+                    "all_characters": True,
+                    "close_medium_full": True,
+                    "sheet": True,
+                },
+            },
+            "characters": [
+                {
+                    "name": "Luna",
+                    "slug": "luna",
+                    "passed": True,
+                    "images": {
+                        view: [{"path": str(sheet), "passed": True}]
+                        for view in ("close", "medium", "full")
+                    },
+                }
+            ],
+            "sheet": {
+                "path": str(sheet),
+                "quality": {"passed": True},
+            },
+        }),
+        encoding="utf-8",
+    )
+    output = tmp_path / "probe" / "scene_prompts.json"
+    art_dir = tmp_path / "probe" / "art"
+
+    base = [
+        sys.executable,
+        "scripts/generate_scenes.py",
+        "--book", str(book_path),
+        "--reference-manifest", str(manifest),
+        "--out", str(output),
+        "--art-dir", str(art_dir),
+        "--max-spreads", "13",
+    ]
+    env = {**os.environ, "STRICT_PRODUCTION": "false"}
+
+    rejected = subprocess.run(
+        base,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert rejected.returncode == 2
+    assert "reference manifest is not approved" in rejected.stdout
+
+    allowed = subprocess.run(
+        base + ["--allow-pending-reference-for-probe", "--only-page", "1"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert allowed.returncode == 0, allowed.stderr + allowed.stdout
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["reference_manifest"] == str(manifest)
+    assert payload["provider"]["available"] is False
+
+    no_page_limit = subprocess.run(
+        base + ["--allow-pending-reference-for-probe"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert no_page_limit.returncode == 2
+    assert "requires --only-page and cannot render covers" in no_page_limit.stdout
+
+
 def test_generate_scenes_script_passes_characters_tokens_and_seed(tmp_path):
     book_path = tmp_path / "book.json"
     book_path.write_text(json.dumps(_book()), encoding="utf-8")
