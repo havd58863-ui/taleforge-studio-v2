@@ -172,14 +172,18 @@ class WriterFeedbackService:
             remote_files = api.list_repo_files(repo_id=repo, repo_type="dataset")
             if "writer_feedback.jsonl" in remote_files:
                 revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
-                cached = hf_hub_download(
-                    repo_id=repo,
-                    filename="writer_feedback.jsonl",
-                    repo_type="dataset",
-                    token=token,
-                    revision=revision,
+                pinned_files = api.list_repo_files(
+                    repo_id=repo, repo_type="dataset", revision=revision
                 )
-                remote = self._lines(Path(cached))
+                if "writer_feedback.jsonl" in pinned_files:
+                    cached = hf_hub_download(
+                        repo_id=repo,
+                        filename="writer_feedback.jsonl",
+                        repo_type="dataset",
+                        token=token,
+                        revision=revision,
+                    )
+                    remote = self._lines(Path(cached))
             merged = self._merged_payload(remote)
             upload_path = self.path.with_name(f"{self.path.name}.merged")
             upload_path.write_text(
