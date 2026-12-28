@@ -217,11 +217,7 @@ def _approve_and_upload(args: argparse.Namespace) -> str:
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
         raise RuntimeError("HF_TOKEN is required; add it as a GitHub Actions secret")
-    repo_id = args.repo.strip()
-    if not repo_id or repo_id == "auto":
-        repo_id = os.getenv("HF_REFERENCES_REPO", "").strip()
-    if not repo_id or repo_id == "auto":
-        raise RuntimeError("HF_REFERENCES_REPO must identify the private dataset that holds the scene probe")
+    repo_id = args.repo.strip() or os.getenv("HF_REFERENCES_REPO", "auto").strip()
 
     try:
         from huggingface_hub import HfApi, snapshot_download
@@ -279,11 +275,6 @@ def _approve_and_upload(args: argparse.Namespace) -> str:
             )
             target_image = scene_art / source_image.name
             shutil.copy2(source_image, target_image)
-            review["image"] = f"scene_art/{target_image.name}"
-        (stage / "scene_probe_report.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
 
         api.create_repo(repo_id=repo_id, repo_type="dataset", private=True, exist_ok=True)
         if getattr(api.repo_info(repo_id=repo_id, repo_type="dataset"), "private", None) is not True:
