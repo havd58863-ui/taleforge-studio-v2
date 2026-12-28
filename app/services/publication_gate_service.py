@@ -430,18 +430,29 @@ class PublicationGateService:
                 notes.append("non-demo production requires a complete image-first visual review report")
         else:
             review_pages = visual_data.get("pages")
+            review_pages = review_pages if isinstance(review_pages, list) else None
             page_numbers = [
-                int(item.get("page", 0) or 0)
-                for item in review_pages or []
+                item.get("page")
+                for item in (review_pages or [])
                 if isinstance(item, dict)
             ]
+            expected_page_numbers = (
+                set(range(1, expected_story_pages + 1))
+                if type(expected_story_pages) is int and expected_story_pages > 0
+                else set()
+            )
             checks["visual_review"] = bool(
                 visual_data.get("passed") is True
-                and expected_story_pages == len(review_pages or [])
-                and len(page_numbers) == len(set(page_numbers))
+                and review_pages is not None
+                and type(expected_story_pages) is int
+                and expected_story_pages > 0
+                and expected_story_pages == len(review_pages)
+                and len(page_numbers) == len(review_pages)
+                and all(type(page_number) is int for page_number in page_numbers)
+                and set(page_numbers) == expected_page_numbers
                 and all(
                     isinstance(item, dict) and item.get("passed") is True
-                    for item in (review_pages or [])
+                    for item in review_pages
                 )
             )
             if not checks["visual_review"]:
