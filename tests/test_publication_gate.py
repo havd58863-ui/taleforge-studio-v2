@@ -477,3 +477,42 @@ def test_gate_rejects_empty_visual_review_report(tmp_path, monkeypatch):
     )
     assert gate["checks"]["visual_review"] is False
     assert gate["publication_ready"] is False
+
+
+def test_visual_review_rejects_unique_but_out_of_range_page_numbers(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png")
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, reference)
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+
+    review = tmp_path / "visual_review.json"
+    review.write_text(
+        json.dumps(
+            {
+                "passed": True,
+                "failures": [],
+                "expected_story_pages": 1,
+                "reviewed": 1,
+                "pages": [{"page": 2, "passed": True}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(reference),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(review),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+
+    assert gate["checks"]["visual_review"] is False
+    assert gate["publication_ready"] is False
