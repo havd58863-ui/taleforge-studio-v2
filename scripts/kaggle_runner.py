@@ -258,6 +258,138 @@ def _ensure_code_dataset(env: Dict[str, str], folder: Path) -> None:
     time.sleep(30)  # let the new dataset version propagate to kernel mounts
 
 
+def _validate_reference_fingerprint(run_type: str, fingerprint: str) -> str:
+    value = str(fingerprint or "").strip().lower()
+    if run_type == "publication":
+        if len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value):
+            raise ValueError("a 64-character SHA-256 human-approved reference fingerprint is required")
+    elif value and (len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value)):
+        raise ValueError("reference fingerprint must be a 64-character SHA-256 value")
+    return value
+
+
+def _rebase_reference_manifest(manifest: dict, reference_root: Path) -> dict:
+    """Resolve portable manifest paths under the mounted private reference dataset."""
+    root = reference_root.resolve(strict=True)
+
+    def resolve(raw: object) -> str:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("approved reference manifest contains an empty image path")
+        value = raw.strip().replace("\\\\", "/")
+        posix = PurePosixPath(value)
+        windows = PureWindowsPath(value)
+        if (
+            "\\x00" in value
+            or windows.drive
+            or posix.is_absolute()
+            or any(part in {"", ".", ".."} for part in posix.parts)
+        ):
+            raise ValueError("approved reference manifest contains an unsafe relative path")
+        candidate = (root / Path(*posix.parts)).resolve(strict=True)
+        candidate.relative_to(root)
+        if not candidate.is_file():
+            raise ValueError("approved reference asset is not a file")
+        return str(candidate)
+
+    sheet = manifest.get("sheet") or {}
+    if sheet.get("path"):
+        sheet["path"] = resolve(sheet["path"])
+    for character in manifest.get("characters") or []:
+        for view in ("close", "medium", "full"):
+            for entry in (character.get("images") or {}).get(view) or []:
+                if not isinstance(entry, dict):
+                    raise ValueError("approved reference manifest contains a malformed image entry")
+                entry["path"] = resolve(entry.get("path"))
+    return manifest
+
+
+def _prepare_approved_reference_dataset(
+    env: Dict[str, str],
+    workdir: Path,
+    username: str,
+    repo_id: str,
+    fingerprint: str,
+) -> tuple[str, str]:
+    """Download one private HF approval, verify its hashes, then mount it as a private Kaggle dataset."""
+    fingerprint = _validate_reference_fingerprint("publication", fingerprint)
+    token = os.getenv("HF_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("HF_TOKEN is required to retrieve the human-approved reference pack")
+    if not repo_id or repo_id == "auto":
+        raise RuntimeError("HF_REFERENCES_REPO must identify the private reference dataset")
+
+    try:
+        from huggingface_hub import HfApi, snapshot_download
+    except ImportError as exc:
+        raise RuntimeError("huggingface_hub is required to retrieve approved references") from exc
+
+    api = HfApi(token=token)
+    info = api.repo_info(repo_id=repo_id, repo_type="dataset")
+    if getattr(info, "private", None) is not True:
+        raise RuntimeError("approved reference repository must be private")
+
+    snapshot = workdir / "approved-reference-snapshot"
+    shutil.rmtree(snapshot, ignore_errors=True)
+    snapshot_download(
+        repo_id=repo_id,
+        repo_type="dataset",
+        token=token,
+        local_dir=str(snapshot),
+        allow_patterns=[f"approved/{fingerprint}/**"],
+    )
+    approved_root = snapshot / "approved" / fingerprint
+    reference_root = approved_root / "reference_pack"
+    manifest_path = reference_root / "reference_manifest.json"
+    if not manifest_path.is_file():
+        raise RuntimeError("the selected human-approved reference fingerprint was not found in the private HF dataset")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise RuntimeError("approved reference manifest must be a JSON object")
+    manifest = _rebase_reference_manifest(manifest, reference_root)
+
+    # Verify both the exact selected digest and every individual asset again
+    # after downloading from the private repository.
+    from app.services.publication_gate_service import PublicationGateService
+    current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+    if current_fingerprint != fingerprint:
+        raise RuntimeError("downloaded reference pack does not match the requested human-approved fingerprint")
+    approval = manifest.get("approval") or {}
+    if approval.get("pack_fingerprint") != fingerprint:
+        raise RuntimeError("reference manifest approval fingerprint does not match the requested pack")
+    gate = PublicationGateService.reference_approval(manifest)
+    if gate.get("passed") is not True:
+        raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
+
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    dataset_slug = f"taleforge-approved-ref-{fingerprint[:12]}"
+    dataset_id = f"{username}/{dataset_slug}"
+    dataset_folder = workdir / "approved-reference-dataset"
+    shutil.rmtree(dataset_folder, ignore_errors=True)
+    dataset_folder.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(reference_root, dataset_folder / "reference_pack")
+    for filename in ("scene_probe_report.json",):
+        source = approved_root / filename
+        if source.is_file():
+            shutil.copy2(source, dataset_folder / filename)
+    source_art = approved_root / "scene_art"
+    if source_art.is_dir():
+        shutil.copytree(source_art, dataset_folder / "scene_art")
+    (dataset_folder / "REFERENCE_FINGERPRINT").write_text(fingerprint + "\\n", encoding="utf-8")
+    (dataset_folder / "dataset-metadata.json").write_text(
+        json.dumps({
+            "title": f"TaleForge approved references {fingerprint[:12]}",
+            "id": dataset_id,
+            "licenses": [{"name": "other"}],
+            "is_private": True,
+        }, indent=2),
+        encoding="utf-8",
+    )
+    if not _write_dataset(env, dataset_folder):
+        raise RuntimeError("could not create or version the private Kaggle reference dataset")
+    _wait_for_dataset(env, dataset_id)
+    return dataset_id, dataset_slug
+
+
 def _prepare_kernel(
     workdir: Path,
     job_dir: Path,
@@ -269,6 +401,8 @@ def _prepare_kernel(
     story_only: bool = False,
     scene_probe: bool = False,
     exclude_niches: list[str] | None = None,
+    approved_reference_fingerprint: str = "",
+    approved_reference_dataset: str = "",
 ) -> tuple[Path, str]:
     metadata = json.loads((job_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
     metadata["id"] = str(metadata["id"]).replace("__KAGGLE_USERNAME__", username)
@@ -296,6 +430,8 @@ def _prepare_kernel(
         "hf_lora_repo": os.getenv("HF_LORA_REPO", "").strip(),
         "hf_writer_lora_repo": os.getenv("HF_WRITER_LORA_REPO", "").strip(),
         "target_characters": os.getenv("TALEFORGE_TARGET_CHARACTERS", "").strip(),
+        "approved_reference_fingerprint": approved_reference_fingerprint,
+        "approved_reference_dataset": approved_reference_dataset,
     }
     source = (job_dir / "main.py").read_text(encoding="utf-8")
     source = source.replace(
@@ -539,6 +675,8 @@ def main() -> int:
     parser.add_argument("--download-dir", default="kaggle_output")
     parser.add_argument("--hf-repo", default="", help="Hugging Face publication dataset repo id, or auto")
     parser.add_argument("--hf-diagnostics-repo", default=os.getenv("HF_REFERENCES_REPO", "auto"))
+    parser.add_argument("--reference-fingerprint", default=os.getenv("TALEFORGE_REFERENCE_FINGERPRINT", ""))
+    parser.add_argument("--reference-repo", default=os.getenv("HF_REFERENCES_REPO", ""))
     parser.add_argument("--timeout", type=int, default=21600)
     parser.add_argument("--poll", type=int, default=30)
     args = parser.parse_args()
@@ -592,10 +730,35 @@ def main() -> int:
         for item in value.split(",")
         if item.strip()
     ]
+    demo_mode = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in {"1", "true", "yes"}
+    requested_run_type = (
+        "scene_probe" if args.scene_probe
+        else "story_only" if args.story_only
+        else "demo" if demo_mode
+        else "publication" if args.job == "full-auto"
+        else args.job
+    )
+    reference_fingerprint = _validate_reference_fingerprint(
+        requested_run_type, args.reference_fingerprint
+    )
+    approved_reference_dataset = ""
+    if requested_run_type == "publication":
+        approved_reference_dataset, reference_slug = _prepare_approved_reference_dataset(
+            env,
+            workdir,
+            username,
+            args.reference_repo.strip() or args.hf_diagnostics_repo.strip(),
+            reference_fingerprint,
+        )
+        if reference_slug not in [item.rsplit("/", 1)[-1] for item in args.extra_dataset]:
+            args.extra_dataset.append(approved_reference_dataset)
+
     stage, kernel_id = _prepare_kernel(
         workdir, job_dir, username, code_dataset, args.secrets_dataset.strip(), args.gpu,
         extra_datasets=args.extra_dataset, story_only=args.story_only,
         scene_probe=args.scene_probe, exclude_niches=exclude_niches,
+        approved_reference_fingerprint=reference_fingerprint,
+        approved_reference_dataset=approved_reference_dataset,
     )
     if args.kernel_id:
         metadata = json.loads((stage / "kernel-metadata.json").read_text(encoding="utf-8"))
