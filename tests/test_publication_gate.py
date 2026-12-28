@@ -516,3 +516,82 @@ def test_visual_review_rejects_unique_but_out_of_range_page_numbers(tmp_path, mo
 
     assert gate["checks"]["visual_review"] is False
     assert gate["publication_ready"] is False
+
+
+
+def test_reference_approval_rejects_nine_images_even_when_each_view_has_three(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    character = manifest["characters"][0]
+    for view in ("close", "medium", "full"):
+        character["images"][view] = character["images"][view][:3]
+    assert sum(len(character["images"][view]) for view in ("close", "medium", "full")) == 9
+    assert character["passed"] is True
+
+    result = PublicationGateService.reference_approval(manifest)
+
+    assert result["passed"] is False
+
+
+def test_story_page_coverage_rejects_reusing_one_image_for_two_pages(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png")
+    _sharp_image(art / "page_002.png", seed=1)
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, reference)
+    data = json.loads(art_manifest.read_text(encoding="utf-8"))
+    data["story_images"][1] = data["story_images"][0]
+    art_manifest.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(reference),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(tmp_path / "visual_review.json"),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+
+    assert gate["checks"]["story_page_coverage"] is False
+    assert gate["publication_ready"] is False
+
+
+def test_visual_review_rejects_a_report_for_a_different_image(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png")
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, reference)
+    stale_image = art / "previous_page_001.png"
+    _sharp_image(stale_image, seed=7)
+    review_path = tmp_path / "visual_review.json"
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    review["pages"][0]["image"] = str(stale_image)
+    review_path.write_text(json.dumps(review), encoding="utf-8")
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(reference),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(review_path),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+
+    assert gate["checks"]["visual_review"] is False
+    assert gate["publication_ready"] is False
