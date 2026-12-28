@@ -25,16 +25,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p output
 
+PIN_VALUE="${TALEFORGE_ACCESS_PIN:-}"
+SECRET_KEY_VALUE="${SECRET_KEY:-}"
 if [ "$APP_ENV" = "production" ] || [ "$APP_ENV" = "prod" ]; then
-  if [ "${#TALEFORGE_ACCESS_PIN:-0}" -lt 8 ]; then
+  if [ "${#PIN_VALUE}" -lt 8 ]; then
     echo "Production requires TALEFORGE_ACCESS_PIN with at least 8 characters." >&2
     exit 1
   fi
-  if [ "${#SECRET_KEY:-0}" -lt 32 ] || [ "${SECRET_KEY:-}" = "dev-secret-key" ]; then
+  if [ "${#SECRET_KEY_VALUE}" -lt 32 ] || [ "$SECRET_KEY_VALUE" = "dev-secret-key" ]; then
     echo "Production requires a non-default SECRET_KEY with at least 32 characters." >&2
     exit 1
   fi
-elif [ -z "${TALEFORGE_ACCESS_PIN:-}" ]; then
+elif [ -z "$PIN_VALUE" ]; then
   echo "WARNING: TALEFORGE_ACCESS_PIN is empty. Set it before exposing the dashboard." >&2
 fi
 
