@@ -41,7 +41,6 @@ cat > "$ENV_FILE" <<ENV
 export TALEFORGE_HOME="$PERSIST"
 export TALEFORGE_VENV="$RUNTIME_VENV"
 export APP_ENV=production
-export SECRET_KEY="\$(cat '$SECRET_KEY_FILE')"
 export SESSION_COOKIE_SECURE=0
 export STUDIO_DIR="$PERSIST/studio"
 export STUDIO_JOB_DIR="$PERSIST/studio_jobs"
@@ -59,6 +58,16 @@ export PIP_CACHE_DIR="$CACHE_ROOT/pip"
 export TMPDIR="$CACHE_ROOT/tmp"
 export PATH="$RUNTIME_VENV/bin:\$PATH"
 ENV
+# Read the persistent key in this shell and store a safely quoted export.
+# The key is never printed or committed to the public repository.
+SECRET_KEY_VALUE="$(cat "$SECRET_KEY_FILE")"
+if [ "${#SECRET_KEY_VALUE}" -lt 32 ] || [ "$SECRET_KEY_VALUE" = "dev-secret-key" ]; then
+  echo "Persistent production signing key is missing or invalid." >&2
+  exit 1
+fi
+printf 'export SECRET_KEY=%q\n' "$SECRET_KEY_VALUE" >> "$ENV_FILE"
+export SECRET_KEY="$SECRET_KEY_VALUE"
+unset SECRET_KEY_VALUE
 chmod 600 "$ENV_FILE"
 # shellcheck disable=SC1090
 source "$ENV_FILE"
