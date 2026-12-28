@@ -21,6 +21,17 @@ fi
 PERSIST="${TALEFORGE_HOME:-$DRIVE_HOME}"
 RUNTIME_VENV="${TALEFORGE_VENV:-/content/taleforge-venv}"
 CACHE_ROOT="${TALEFORGE_CACHE:-/content/.cache/taleforge}"
+SECRET_KEY_FILE="$PERSIST/secrets/secret_key"
+
+# Keep Flask session signing material on the persistent private drive.
+umask 077
+mkdir -p "$PERSIST/secrets"
+if [ -n "${SECRET_KEY:-}" ] && [ "${#SECRET_KEY}" -ge 32 ] && [ "$SECRET_KEY" != "dev-secret-key" ]; then
+  printf '%s' "$SECRET_KEY" > "$SECRET_KEY_FILE"
+elif [ ! -s "$SECRET_KEY_FILE" ] || [ "$(wc -c < "$SECRET_KEY_FILE")" -lt 32 ]; then
+  python -c 'import secrets; print(secrets.token_urlsafe(48))' > "$SECRET_KEY_FILE"
+fi
+chmod 600 "$SECRET_KEY_FILE"
 
 mkdir -p "$PERSIST"/{archives,models/ollama,models/comfyui/checkpoints,models/comfyui/loras,models/huggingface,models/loras,studio,studio_jobs,output,backups,private,tools,prefect}
 mkdir -p "$RUNTIME_VENV" "$CACHE_ROOT/pip" "$CACHE_ROOT/tmp"
@@ -30,6 +41,7 @@ cat > "$ENV_FILE" <<ENV
 export TALEFORGE_HOME="$PERSIST"
 export TALEFORGE_VENV="$RUNTIME_VENV"
 export APP_ENV=production
+export SECRET_KEY="\$(cat '$SECRET_KEY_FILE')"
 export SESSION_COOKIE_SECURE=0
 export STUDIO_DIR="$PERSIST/studio"
 export STUDIO_JOB_DIR="$PERSIST/studio_jobs"
@@ -159,9 +171,13 @@ source "$ENV_FILE"
 
 if [ "$MODE" = "start" ]; then
   cd "$ROOT"
-  if [ -z "${TALEFORGE_ACCESS_PIN:-}" ]; then
-    echo "TALEFORGE_ACCESS_PIN is empty. Set it in this Colab cell before start:" >&2
-    echo "  %env TALEFORGE_ACCESS_PIN=2468" >&2
+  if [ -z "${TALEFORGE_ACCESS_PIN:-}" ] || [ "${#TALEFORGE_ACCESS_PIN}" -lt 8 ]; then
+    echo "TALEFORGE_ACCESS_PIN must contain at least 8 characters. Set it privately before start:" >&2
+    echo "  %env TALEFORGE_ACCESS_PIN=change-this-private-pin" >&2
+    exit 1
+  fi
+  if [ "${#SECRET_KEY}" -lt 32 ] || [ "$SECRET_KEY" = "dev-secret-key" ]; then
+    echo "A persistent non-default SECRET_KEY is required; rerun setup." >&2
     exit 1
   fi
   bash "$ROOT/scripts/start_prefect_server.sh" start
@@ -176,5 +192,5 @@ echo
 echo "Setup complete. Installed: Python test suite, Ruff, Hypothesis, local static/security tools, Prefect and EPUBCheck."
 echo "Optional LLM-as-a-judge profile: set TALEFORGE_INSTALL_LLM_EVAL=1 before setup to install DeepEval."
 echo "On every new Colab runtime run only:"
-echo "  %env TALEFORGE_ACCESS_PIN=2468"
+echo "  %env TALEFORGE_ACCESS_PIN=change-this-private-pin"
 echo "  !bash $ROOT/scripts/colab_bootstrap.sh start"
