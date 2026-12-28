@@ -277,3 +277,16 @@ def test_image_engine_passes_immutable_revisions_to_remote_model_loads():
     assert '"HF_CONTROLNET_REVISION"' in source
     assert 'adapter_kwargs.update(adapter_revision_kwargs)' in source
     assert 'revision=adapter_revision_kwargs.get("revision")' in source
+
+
+
+def test_image_engine_pins_all_remote_lora_sources_to_immutable_revisions():
+    source = (ROOT / "app/services/image_engine_service.py").read_text(encoding="utf-8")
+    for revision_key in (
+        "HF_STYLE_LORA_REVISION",
+        "HF_CHARACTER_LORA_REVISION",
+        "HF_TURBO_LORA_REVISION",
+    ):
+        assert revision_key in source
+    assert "_lora_load_kwargs(lora, revision_key)" in source
+    assert '_lora_load_kwargs(self.turbo_lora, "HF_TURBO_LORA_REVISION"' in source
