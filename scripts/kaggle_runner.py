@@ -746,7 +746,7 @@ def main() -> int:
         requested_run_type, args.reference_fingerprint
     )
     approved_reference_dataset = ""
-    if requested_run_type == "publication":
+    if requested_run_type == "publication" and not args.dry_run:
         approved_reference_dataset, reference_slug = _prepare_approved_reference_dataset(
             env,
             workdir,
