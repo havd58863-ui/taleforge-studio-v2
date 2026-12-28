@@ -13,6 +13,8 @@ set -euo pipefail
 
 PORT="${PORT:-5000}"
 HOST="${HOST:-127.0.0.1}"
+APP_ENV="${APP_ENV:-development}"
+export APP_ENV
 # TAILSCALE_DIRECT=1 binds port 5000 on the tailnet interface too, so
 # http://100.x.y.z:5000 works without the Serve proxy. Tailscale already
 # encrypts that traffic.
@@ -67,8 +69,18 @@ if [ -z "${TALEFORGE_ACCESS_PIN:-}" ]; then
   echo "WARNING: TALEFORGE_ACCESS_PIN is empty. Set it before exposing the dashboard." >&2
 fi
 
-echo "Starting Flask on ${HOST}:${PORT} (localhost only)…"
-HOST="$HOST" PORT="$PORT" python run_server.py > output/tailscale_ui.log 2>&1 &
+echo "Starting TaleForge on ${HOST}:${PORT} (APP_ENV=${APP_ENV})…"
+if [ "$APP_ENV" = "production" ] || [ "$APP_ENV" = "prod" ]; then
+  if ! command -v gunicorn >/dev/null 2>&1; then
+    echo "Gunicorn is required for production. Install requirements-lite.txt first." >&2
+    exit 1
+  fi
+  APP_ENV=production HOST="$HOST" PORT="$PORT" \
+    gunicorn --bind "$HOST:$PORT" --workers 1 --threads 8 --timeout 0 \
+      --access-logfile - --error-logfile - wsgi:app > output/tailscale_ui.log 2>&1 &
+else
+  HOST="$HOST" PORT="$PORT" python run_server.py > output/tailscale_ui.log 2>&1 &
+fi
 echo $! > output/tailscale_ui.pid
 sleep 2
 
@@ -93,7 +105,7 @@ if [ "${WATCHDOG:-1}" = "1" ]; then
     fi
   fi
   nohup env \
-    HOST="$HOST" PORT="$PORT" \
+    HOST="$HOST" PORT="$PORT" APP_ENV="$APP_ENV" \
     TAILSCALE_USERSPACE="$USERSPACE" \
     TAILSCALE_AUTH_KEY="${TAILSCALE_AUTH_KEY:-}" \
     TAILSCALE_HOSTNAME="${TAILSCALE_HOSTNAME:-taleforge-studio}" \
