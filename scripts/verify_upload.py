@@ -20,15 +20,15 @@ import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 236
+EXPECTED_CORE_TOTAL = 239
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
     "scripts": 35,
-    "docs": 16,
+    "docs": 18,
     "assets": 20,
-    "tests": 26,
+    "tests": 27,
     ".github": 8,
     "kaggle": 10,
     "training": 2,
@@ -117,6 +117,7 @@ CRITICAL: List[str] = [
     "tests/test_phase1_scene_routing.py",
     "tests/test_phase6_release_readiness.py", "tests/test_phase7_sdxl_lora.py",
     "tests/test_web_dashboard.py", "tests/test_phase9_studio_pro.py",
+    "tests/test_production_security.py",
     "tests/test_kaggle_runner.py", "tests/test_ollama_runtime.py",
     "tests/test_super_resolution.py", "tests/test_publication_gate.py",
     "docs/MASTER_PLAN.md", "docs/TOOLCHAIN.md", "docs/N8N.md", "docs/UPLOAD_GUIDE.md",
