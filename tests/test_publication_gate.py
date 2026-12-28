@@ -26,6 +26,12 @@ def _sharp_image(path: Path, size=(1870, 2770), seed: int = 0) -> None:
         outline=(20, 20, 20),
         width=8,
     )
+    marker_x = (seed * 37) % (size[0] - 80)
+    marker_y = (seed * 61) % (size[1] - 100)
+    draw.rectangle(
+        [marker_x, marker_y, marker_x + 70, marker_y + 90],
+        fill=(10, 15, 25),
+    )
     image.save(path)
 
 
