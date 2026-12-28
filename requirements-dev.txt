@@ -1,6 +1,6 @@
 -r requirements-lite.txt
 -r requirements-orchestration.txt
-pytest==8.3.3
+pytest==9.0.3
 ruff==0.6.9
 language_tool_python>=2.9
 
