@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import json
+import stat
 import sys
 import zipfile
 from pathlib import Path
@@ -346,3 +347,190 @@ def test_fetch_only_downloads_without_pushing(tmp_path, monkeypatch):
     )
     assert runner.main() == 0
     assert calls == [("tester/taleforge-full-auto", str(tmp_path))]
+
+
+
+def test_safe_archive_extraction_rejects_parent_and_absolute_paths(tmp_path):
+    archive = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("../escaped.txt", "outside")
+        bundle.writestr("/absolute.txt", "outside")
+    destination = tmp_path / "extracted"
+
+    try:
+        runner._safe_extract_zip(archive, destination)
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("unsafe archive paths must be rejected")
+
+    assert not (tmp_path / "escaped.txt").exists()
+    assert not (tmp_path / "absolute.txt").exists()
+
+
+def test_safe_archive_extraction_rejects_symlink_members(tmp_path):
+    archive = tmp_path / "symlink.zip"
+    info = zipfile.ZipInfo("escape")
+    info.create_system = 3
+    info.external_attr = (stat.S_IFLNK | 0o777) << 16
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(info, "../../outside.txt")
+
+    try:
+        runner._safe_extract_zip(archive, tmp_path / "extracted")
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("symlink members must be rejected")
+
+
+def test_safe_archive_extraction_keeps_all_members_under_destination(tmp_path):
+    archive = tmp_path / "safe.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("output/full-auto/release_report.json", '{"status":"PASS"}')
+        bundle.writestr("job_report.json", '{"status":"complete"}')
+    destination = tmp_path / "extracted"
+
+    runner._safe_extract_zip(archive, destination)
+
+    assert (destination / "output/full-auto/release_report.json").is_file()
+    assert (destination / "job_report.json").is_file()
+
+
+def test_full_auto_requires_passing_release_and_job_reports(tmp_path):
+    release = tmp_path / "output" / "full-auto" / "release_report.json"
+    release.parent.mkdir(parents=True)
+    release.write_text(
+        json.dumps({"status": "PASS", "publication_ready": True}),
+        encoding="utf-8",
+    )
+    job = tmp_path / "job_report.json"
+    job.write_text(
+        json.dumps({
+            "status": "complete",
+            "run_type": "publication",
+            "publication_ready": True,
+        }),
+        encoding="utf-8",
+    )
+
+    assert runner._require_publication_ready(tmp_path)["publication_ready"] is True
+
+    job.write_text(
+        json.dumps({
+            "status": "failed",
+            "run_type": "publication",
+            "publication_ready": True,
+        }),
+        encoding="utf-8",
+    )
+    try:
+        runner._require_publication_ready(tmp_path)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a failed Kaggle job must not pass the publication gate")
+
+
+def test_full_auto_rejects_release_report_without_pass_status(tmp_path):
+    release = tmp_path / "output" / "full-auto" / "release_report.json"
+    release.parent.mkdir(parents=True)
+    release.write_text(
+        json.dumps({"status": "FAIL", "publication_ready": True}),
+        encoding="utf-8",
+    )
+    (tmp_path / "job_report.json").write_text(
+        json.dumps({
+            "status": "complete",
+            "run_type": "publication",
+            "publication_ready": True,
+        }),
+        encoding="utf-8",
+    )
+
+    try:
+        runner._require_publication_ready(tmp_path)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("publication_ready without status PASS must be rejected")
+
+
+def test_kaggle_api_token_takes_priority_over_legacy_key(monkeypatch):
+    monkeypatch.setenv("KAGGLE_USERNAME", "tester")
+    monkeypatch.setenv("KAGGLE_KEY", "legacy-read-only-key")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "KGAT_new-write-token")
+    monkeypatch.setattr(
+        runner,
+        "_resolve_username",
+        lambda env, username, token: username or "tester",
+    )
+
+    env, username = runner._credentials()
+
+    assert username == "tester"
+    assert env["KAGGLE_API_TOKEN"] == "KGAT_new-write-token"
+    assert "KAGGLE_KEY" not in env
+
+
+def test_kernel_zip_unpack_rejects_path_traversal(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    dataset = tmp_path / "input" / "taleforge-code"
+    dataset.mkdir(parents=True)
+    with zipfile.ZipFile(dataset / "taleforge-code.zip", "w") as bundle:
+        bundle.writestr("../escaped.py", "raise SystemExit(0)")
+    monkeypatch.setattr(module, "INPUT", tmp_path / "input")
+    monkeypatch.setattr(module, "REPO", tmp_path / "repo")
+
+    try:
+        module.unpack_code()
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("kernel bootstrap must reject ZIP path traversal")
+
+    assert not (tmp_path / "escaped.py").exists()
+
+
+def test_kernel_run_result_classifier_never_marks_failed_publication_complete(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    status, error = module._classify_run_result(
+        "publication",
+        1,
+        {"status": "FAIL", "publication_ready": False},
+    )
+
+    assert status == "failed"
+    assert error
+
+
+def test_demo_and_scene_probe_are_complete_but_never_publication_ready(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    demo = module._classify_run_result(
+        "demo", 0, {"status": "PASS", "publication_ready": False}
+    )
+    probe = module._classify_run_result(
+        "scene_probe", 0, {"status": "PASS", "publication_ready": False}
+    )
+
+    assert demo[0] == "complete"
+    assert probe[0] == "complete"
+    assert demo[2] is False
+    assert probe[2] is False
