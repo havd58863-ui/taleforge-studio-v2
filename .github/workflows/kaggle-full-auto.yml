@@ -119,16 +119,21 @@ jobs:
           import os
           from pathlib import Path
 
+          run_type = (
+              "demo" if os.getenv("DEMO_MODE") == "true"
+              else "scene_probe" if os.getenv("SCENE_PROBE_MODE") == "true"
+              else "publication"
+          )
+          runner_exit = os.getenv("RUN_EXIT_CODE", "")
+          outcome = os.getenv("JOB_OUTCOME", "unknown")
           payload = {
               "schema": "taleforge.kaggle_status.v1",
-              "run_type": (
-                  "demo" if os.getenv("DEMO_MODE") == "true"
-                  else "scene_probe" if os.getenv("SCENE_PROBE_MODE") == "true"
-                  else "publication"
+              "run_type": run_type,
+              "workflow_outcome": outcome,
+              "runner_exit_code": runner_exit,
+              "publication_ready": bool(
+                  run_type == "publication" and outcome == "success" and runner_exit == "0"
               ),
-              "workflow_outcome": os.getenv("JOB_OUTCOME", "unknown"),
-              "runner_exit_code": os.getenv("RUN_EXIT_CODE", ""),
-              "publication_ready": False,
               "private_evidence_storage": "huggingface_private_dataset",
               "note": "Book content, prompts, references, generated images and detailed reports are not included in this public artifact.",
           }
