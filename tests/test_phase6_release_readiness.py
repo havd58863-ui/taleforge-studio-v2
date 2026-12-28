@@ -151,3 +151,28 @@ def test_application_does_not_use_pillow_imagemath_on_untrusted_images():
             assert not any(token in source for token in forbidden), (
                 f"review Pillow ImageMath usage in {path}"
             )
+
+
+
+def test_private_production_launcher_uses_single_worker_gunicorn():
+    start = (ROOT / "scripts/start_tailscale_ui.sh").read_text(encoding="utf-8")
+    watchdog = (ROOT / "scripts/tailscale_watchdog.sh").read_text(encoding="utf-8")
+    wsgi = (ROOT / "wsgi.py").read_text(encoding="utf-8")
+
+    for source in (start, watchdog):
+        assert "gunicorn" in source
+        assert "--workers 1" in source
+        assert "--threads 8" in source
+        assert "--timeout 0" in source
+        assert "wsgi:app" in source
+        assert "APP_ENV" in source
+    assert 'in {"production", "prod"}' in wsgi
+
+
+def test_colab_bootstrap_persists_a_private_production_secret_key():
+    bootstrap = (ROOT / "scripts/colab_bootstrap.sh").read_text(encoding="utf-8")
+    assert "SECRET_KEY_FILE=" in bootstrap
+    assert "token_urlsafe(48)" in bootstrap
+    assert "chmod 600" in bootstrap
+    assert "export SECRET_KEY=" in bootstrap
+    assert "TALEFORGE_ACCESS_PIN" in bootstrap
