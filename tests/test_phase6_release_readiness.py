@@ -45,6 +45,7 @@ def test_full_auto_workflow_is_manual_and_waits_for_publication_result():
     assert "if: always()" in full_auto
     assert "reference_fingerprint:" in full_auto
     assert "--reference-fingerprint" in full_auto
+    assert "args+=(--extra-dataset \"$TALEFORGE_OLLAMA_SHELF_DATASET\")" in full_auto
     approval = (ROOT / ".github/workflows/approve-reference-pack.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in approval
     assert "confirm_references" in approval
