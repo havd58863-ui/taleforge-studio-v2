@@ -20,16 +20,16 @@ import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 239
+EXPECTED_CORE_TOTAL = 241
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
-    "scripts": 35,
+    "scripts": 36,
     "docs": 18,
     "assets": 20,
     "tests": 27,
-    ".github": 8,
+    ".github": 9,
     "kaggle": 10,
     "training": 2,
     "(root)": 24,
@@ -60,6 +60,7 @@ CRITICAL: List[str] = [
     ".github/copilot-instructions.md", ".github/dependabot.yml",
     ".github/workflows/codeql.yml",
     ".github/workflows/ci.yml", ".github/workflows/kaggle-full-auto.yml",
+    ".github/workflows/approve-reference-pack.yml", "scripts/approve_reference_pack.py",
     ".github/workflows/train-lora.yml", ".github/workflows/train-writer.yml",
     ".github/workflows/mirror-kaggle-artifacts.yml",
     "app/__init__.py", "app/config.py", "app/extensions.py", "app/models.py",
