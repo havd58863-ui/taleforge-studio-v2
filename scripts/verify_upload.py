@@ -19,19 +19,19 @@ import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 231
+EXPECTED_CORE_TOTAL = 236
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
     "scripts": 35,
-    "docs": 13,
+    "docs": 16,
     "assets": 20,
-    "tests": 25,
+    "tests": 26,
     ".github": 8,
     "kaggle": 10,
     "training": 2,
-    "(root)": 23,
+    "(root)": 24,
 }
 
 # Content folders that may grow after delivery; the expected count is a minimum.
@@ -47,6 +47,9 @@ CRITICAL: List[str] = [
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    "docs/superpowers/plans/2026-12-28-ci-quality-security-gates.md",
+    "docs/SECURITY_BANDIT_TRIAGE.md", "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md",
+    "tests/test_http_security.py", "hf_revision.py",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",

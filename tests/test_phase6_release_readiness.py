@@ -13,6 +13,7 @@ def test_ci_uses_unified_quality_gate_and_preserves_release_checks():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
     assert "python scripts/verify_local.py --security" in workflow
+    text = workflow
     assert '"ruff"' in verifier
     assert '"pytest"' in verifier
     assert '"--follow-imports=silent"' in verifier
@@ -77,6 +78,8 @@ def test_env_example_documents_the_production_path():
     assert "IMAGE_WORKFLOW=" in text
     assert "IMAGE_IDENTITY_METHOD=" in text
     assert "BARCODE_MODE=kdp_blank" in text
+    assert "HF_IMAGE_MODEL_REVISION=" in text
+    assert "HF_OUTPUT_HISTORY_REVISION=" in text
 
 
 def test_verify_upload_reports_complete_tree():

@@ -16,6 +16,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List
 
+from hf_revision import resolve_hf_revision
+
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
 
 
@@ -68,6 +70,9 @@ def upload(args: argparse.Namespace) -> int:
         )
         print(f"uploaded {path} to {repo}/{args.path_in_repo or path.name}")
         return 0
+    revision = resolve_hf_revision(
+        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset", api=api
+    )
     remote: List[Dict[str, Any]] = []
     try:
         cached = hf_hub_download(
@@ -75,6 +80,7 @@ def upload(args: argparse.Namespace) -> int:
             filename=args.path_in_repo or "writer_feedback.jsonl",
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         for line in Path(cached).read_text(encoding="utf-8").splitlines():
             try:
@@ -117,13 +123,18 @@ def download(args: argparse.Namespace) -> int:
         raise SystemExit("HF_TOKEN is required")
     from huggingface_hub import hf_hub_download
 
+    repo = args.repo or DEFAULT_REPO
+    revision = resolve_hf_revision(
+        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset"
+    )
     target = Path(args.out)
     target.parent.mkdir(parents=True, exist_ok=True)
     local = hf_hub_download(
-        repo_id=args.repo or DEFAULT_REPO,
+        repo_id=repo,
         filename="writer_feedback.jsonl",
         repo_type="dataset",
         token=token,
+        revision=revision,
     )
     target.write_bytes(Path(local).read_bytes())
     print(f"downloaded {target}")

@@ -50,6 +50,20 @@ import requests
 from PIL import Image, ImageFilter, ImageOps
 
 from app.config import strict_production_enabled
+from hf_revision import resolve_hf_revision
+
+
+def _hf_revision_kwargs(repo_or_path: str, environment_key: str) -> Dict[str, str]:
+    """Pin a Hub download to one immutable repo commit; local paths need no revision."""
+    if Path(str(repo_or_path)).exists():
+        return {}
+    return {
+        "revision": resolve_hf_revision(
+            environment_key,
+            repo_id=str(repo_or_path),
+            repo_type="model",
+        )
+    }
 
 
 class QualityGateError(RuntimeError):
@@ -1251,8 +1265,13 @@ class ImageEngineService:
         load_kwargs: Dict[str, Any] = {"torch_dtype": dtype, "use_safetensors": True}
         if dtype == torch.float16:
             load_kwargs["variant"] = "fp16"
+        load_kwargs.update(_hf_revision_kwargs(self.model, "HF_IMAGE_MODEL_REVISION"))
         if self.controlnet:
-            controlnet = ControlNetModel.from_pretrained(self.controlnet, torch_dtype=dtype)
+            controlnet = ControlNetModel.from_pretrained(
+                self.controlnet,
+                torch_dtype=dtype,
+                **_hf_revision_kwargs(self.controlnet, "HF_CONTROLNET_REVISION"),
+            )
             pipe = StableDiffusionXLControlNetPipeline.from_pretrained(
                 self.model, controlnet=controlnet, **load_kwargs
             )
@@ -1272,11 +1291,16 @@ class ImageEngineService:
                 adapter_kwargs["subfolder"] = adapter_subfolder
             if self.ip_adapter_weights:
                 adapter_kwargs["weight_name"] = self.ip_adapter_weights
+            adapter_revision_kwargs = _hf_revision_kwargs(
+                self.ip_adapter, "HF_IP_ADAPTER_REVISION"
+            )
+            adapter_kwargs.update(adapter_revision_kwargs)
             pipe.load_ip_adapter(self.ip_adapter, **adapter_kwargs)
             image_encoder = CLIPVisionModelWithProjection.from_pretrained(
                 self.ip_adapter,
                 subfolder=encoder_subfolder,
                 torch_dtype=dtype,
+                revision=adapter_revision_kwargs.get("revision"),
             )
             pipe.register_modules(
                 image_encoder=image_encoder,
