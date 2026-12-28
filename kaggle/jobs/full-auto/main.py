@@ -77,6 +77,16 @@ def load_job_config() -> None:
             os.environ.setdefault("HF_REPO_ID", str(payload["hf_repo_id"]))
         if payload.get("hf_writer_data_repo"):
             os.environ.setdefault("HF_WRITER_DATA_REPO", str(payload["hf_writer_data_repo"]))
+        if payload.get("approved_reference_fingerprint"):
+            os.environ.setdefault(
+                "TALEFORGE_REFERENCE_FINGERPRINT",
+                str(payload["approved_reference_fingerprint"]),
+            )
+        if payload.get("approved_reference_dataset"):
+            os.environ.setdefault(
+                "TALEFORGE_APPROVED_REFERENCE_DATASET",
+                str(payload["approved_reference_dataset"]),
+            )
 
 
 def load_attached_secrets() -> None:
@@ -173,6 +183,74 @@ def unpack_code() -> None:
     REPO.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, REPO, dirs_exist_ok=True)
     log(f"copied {source} into {REPO}")
+
+
+def discover_approved_reference_pack() -> Path:
+    """Locate and cryptographically revalidate the exact human-approved private reference pack."""
+    fingerprint = os.getenv("TALEFORGE_REFERENCE_FINGERPRINT", "").strip().lower()
+    dataset_id = os.getenv("TALEFORGE_APPROVED_REFERENCE_DATASET", "").strip()
+    if len(fingerprint) != 64 or any(char not in "0123456789abcdef" for char in fingerprint):
+        raise RuntimeError("publication requires a valid human-approved reference SHA-256")
+    if "/" not in dataset_id:
+        raise RuntimeError("publication requires the exact approved Kaggle reference dataset id")
+    dataset_slug = dataset_id.rsplit("/", 1)[-1]
+    reference_root = (INPUT / dataset_slug / "reference_pack").resolve(strict=True)
+    manifest_path = reference_root / "reference_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("the approved reference dataset has no reference_manifest.json")
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise RuntimeError("approved reference manifest must be a JSON object")
+    root = reference_root.resolve(strict=True)
+
+    def rebase(raw: object) -> str:
+        if not isinstance(raw, str) or not raw.strip():
+            raise RuntimeError("approved reference manifest contains an empty asset path")
+        value = raw.strip().replace("\\\\", "/")
+        posix = PurePosixPath(value)
+        windows = PureWindowsPath(value)
+        if (
+            "\\x00" in value
+            or posix.is_absolute()
+            or windows.drive
+            or any(part in {"", ".", ".."} for part in posix.parts)
+        ):
+            raise RuntimeError("approved reference manifest contains an unsafe asset path")
+        resolved = (root / Path(*posix.parts)).resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_file():
+            raise RuntimeError("approved reference asset is not a file")
+        return str(resolved)
+
+    sheet = manifest.get("sheet") or {}
+    if sheet.get("path"):
+        sheet["path"] = rebase(sheet["path"])
+    for character in manifest.get("characters") or []:
+        for view in ("close", "medium", "full"):
+            for entry in (character.get("images") or {}).get(view) or []:
+                if not isinstance(entry, dict):
+                    raise RuntimeError("approved reference manifest contains a malformed image entry")
+                entry["path"] = rebase(entry.get("path"))
+
+    sys.path.insert(0, str(REPO))
+    from app.services.publication_gate_service import PublicationGateService
+
+    current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+    approval = manifest.get("approval") or {}
+    if (
+        manifest.get("approved") is not True
+        or approval.get("method") != "manual_visual_review"
+        or approval.get("pack_fingerprint") != fingerprint
+        or current_fingerprint != fingerprint
+    ):
+        raise RuntimeError("mounted reference pack does not match the human-approved fingerprint")
+    gate = PublicationGateService.reference_approval(manifest)
+    if gate.get("passed") is not True:
+        raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
+
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return root
 
 
 def install_system_tools() -> None:
@@ -527,7 +605,6 @@ def _run_scene_probe(out: Path, plan, timings: dict) -> tuple[int, dict]:
             "--out", str(out / "references"),
             "--seed", "7000",
             "--max-retries", "2",
-            "--approve",
         ],
         cwd=REPO,
         env=env,
@@ -694,10 +771,23 @@ def build() -> tuple[int, dict]:
 
     env = _publication_env()
     env["CUDA_VISIBLE_DEVICES"] = plan.art_visible or "0"
+    approved_reference_dir = os.getenv("TALEFORGE_APPROVED_REFERENCE_DIR", "").strip()
+    if not approved_reference_dir or not Path(approved_reference_dir).is_dir():
+        _write_failure_report(
+            out, "reference_approval",
+            "the exact human-approved private reference pack was not mounted",
+            timings,
+        )
+        return 1, {
+            "status": "FAIL",
+            "publication_ready": False,
+            "error": "human-approved reference pack is missing",
+            "timings": timings,
+        }
     command = [
         sys.executable, "scripts/produce_full_book.py",
         "--manuscript", str(manuscript),
-        "--generate-references", "--approve-references",
+        "--references-dir", approved_reference_dir,
         "--engine", "sdxl",
         "--max-spreads", "13",
         "--skip-editions",
@@ -898,6 +988,9 @@ def main() -> int:
         demo = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in ("1", "true", "yes")
         scene_probe = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
         run_type = "story_only" if story_only else "demo" if demo else "scene_probe" if scene_probe else "publication"
+        if run_type == "publication":
+            approved_reference_dir = discover_approved_reference_pack()
+            os.environ["TALEFORGE_APPROVED_REFERENCE_DIR"] = str(approved_reference_dir)
         if not story_only:
             install_system_tools()
         run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-lite.txt"], cwd=REPO)
