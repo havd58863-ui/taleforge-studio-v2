@@ -30,23 +30,44 @@ def test_ci_uses_unified_quality_gate_and_preserves_release_checks():
     assert "publication_ready" in text
 
 
-def test_dispatch_automation_workflows_are_scheduled_and_fire_and_forget():
+def test_full_auto_workflow_is_manual_and_waits_for_publication_result():
     full_auto = (ROOT / ".github/workflows/kaggle-full-auto.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in full_auto
+    assert "\\nschedule:" not in full_auto
+    assert "--no-wait" not in full_auto
+    assert "timeout-minutes: 360" in full_auto
+    assert "--timeout 19800" in full_auto
+    assert "KAGGLE_API_TOKEN" in full_auto
+    assert "HF_TOKEN" in full_auto
+    assert "--job full-auto" in full_auto
+    assert "Upload redacted Kaggle status" in full_auto
+    assert "kaggle-status.json" in full_auto
+    assert "if: always()" in full_auto
+
+
+def test_training_workflows_remain_independent_from_book_publication():
     train_lora = (ROOT / ".github/workflows/train-lora.yml").read_text(encoding="utf-8")
     train_writer = (ROOT / ".github/workflows/train-writer.yml").read_text(encoding="utf-8")
-    for text in (full_auto, train_lora, train_writer):
-        assert "workflow_dispatch" in text
+    for text in (train_lora, train_writer):
+        assert "workflow_dispatch:" in text
         assert "schedule:" in text
         assert "cron:" in text
         assert "KAGGLE_USERNAME" in text
         assert "kaggle_runner.py" in text
         assert "--no-wait" in text
-        assert "upload-artifact" not in text
-    assert "--job full-auto" in full_auto
     assert "--job train-lora" in train_lora
     assert "--job train-writer" in train_writer
     assert "name: Upload LoRA weights" not in train_lora
     assert "training/characters" in (ROOT / "kaggle/jobs/train-lora/README.md").read_text(encoding="utf-8")
+
+
+def test_full_auto_workflow_does_not_upload_private_book_content_to_github():
+    workflow = (ROOT / ".github/workflows/kaggle-full-auto.yml").read_text(encoding="utf-8")
+    assert "kaggle-status.json" in workflow
+    assert "output/full-auto" not in workflow
+    assert "manuscript.json" not in workflow
+    assert "references/" not in workflow
+    assert "art/" not in workflow
 
 
 def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
