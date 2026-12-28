@@ -107,7 +107,7 @@
 **Interfaces:**
 - Full-auto remains `workflow_dispatch` only; remove the daily production schedule until a real release has passed.
 - The dispatch waits for the kernel, with a 5.5-hour Kaggle wait ceiling and a six-hour GitHub job ceiling.
-- Upload non-secret report/log artifacts even on failure.
+- Upload only a minimal redacted status summary to GitHub Actions artifacts. Keep manuscripts, prompts, reference sheets, generated images, detailed review reports and failed book outputs in a private Hugging Face diagnostics/reference dataset.
 - LoRA and writer training schedules remain separate from full-auto book publication.
 
 - [ ] Replace the existing fire-and-forget test with:
@@ -148,6 +148,7 @@
 
 - [ ] Document required private production settings and GitHub Secrets names; distinguish Kaggle API-token write access from legacy read-only credentials.
 - [ ] Document manual probe-first then full-auto sequence and the report evidence that decides success.
+- [ ] Require the owner to inspect the private reference/scene-probe assets before authorizing the full-book run; machine review is not a substitute for visual approval.
 - [ ] Run full pytest, Ruff, Mypy gate, Bandit Medium/High, pip-audit, CI pack build, PDF preflight, EPUB validation and smoke tests on the exact final head.
 - [ ] Inspect all workflow logs and artifacts on that head, not a previous commit.
 - [ ] Perform a separate read-only self-review of the complete diff if no independent reviewer tool is available; state that limitation honestly.
