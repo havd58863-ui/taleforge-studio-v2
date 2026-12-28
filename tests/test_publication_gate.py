@@ -134,7 +134,11 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
         for index in range(image_count):
             image = tmp_path / f"{view}_{index}.png"
             _sharp_image(image, size=(512, 512), seed=view_index * 10 + index)
-            entries.append({"path": str(image), "passed": True})
+            entries.append({
+                "path": str(image),
+                "passed": True,
+                "quality": {"metrics": {"content_hash": QualityService._hashes(str(image))["content_hash"]}},
+            })
         character_images[view] = entries
     manifest.write_text(
         json.dumps(
@@ -671,3 +675,17 @@ def test_visual_review_accepts_one_image_for_both_pages_of_a_spread(tmp_path, mo
 
     assert gate["checks"]["story_page_coverage"] is True
     assert gate["checks"]["visual_review"] is True
+
+
+
+def test_reference_approval_rejects_image_replaced_after_quality_review(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entry = manifest["characters"][0]["images"]["close"][0]
+    _sharp_image(Path(entry["path"]), size=(512, 512), seed=101)
+
+    result = PublicationGateService.reference_approval(manifest)
+
+    assert result["passed"] is False
