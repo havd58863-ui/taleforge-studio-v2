@@ -734,3 +734,46 @@ def test_reference_approval_rejects_sheet_changed_after_quality_review(tmp_path)
     result = PublicationGateService.reference_approval(manifest)
 
     assert result["passed"] is False
+
+
+
+def test_reference_approval_rejects_automated_quality_gate_attestation(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["approval"] = {
+        "approved_by": "automated-quality-gate",
+        "method": "automated-quality-gate",
+        "approved_at": "2026-12-28T00:00:00+00:00",
+        "pack_fingerprint": "a" * 64,
+    }
+
+    result = PublicationGateService.reference_approval(manifest)
+
+    assert result["passed"] is False
+    assert "human" in result["reason"].lower()
+
+
+def test_reference_approval_requires_a_human_attestation_for_the_exact_assets(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    approval = {
+        "approved_by": "test-human-reviewer",
+        "method": "manual_visual_review",
+        "approved_at": "2026-12-28T00:00:00+00:00",
+        "pack_fingerprint": "0" * 64,
+    }
+    manifest["approval"] = approval
+
+    assert PublicationGateService.reference_approval(manifest)["passed"] is False
+
+    fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+    approval["pack_fingerprint"] = fingerprint
+    assert PublicationGateService.reference_approval(manifest)["passed"] is True
+
+    changed = Path(manifest["characters"][0]["images"]["close"][0]["path"])
+    _rewrite_png_metadata(changed)
+    assert PublicationGateService.reference_approval(manifest)["passed"] is False
