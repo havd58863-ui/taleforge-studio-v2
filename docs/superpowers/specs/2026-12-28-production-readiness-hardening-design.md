@@ -81,3 +81,9 @@ For Kaggle, retain the existing push/launch architecture but make full-auto sync
 ## Operational constraints
 
 Never commit or print `KAGGLE_KEY`, `KAGGLE_API_TOKEN`, `HF_TOKEN`, `SECRET_KEY`, Tailscale auth keys, or their values. The owner adds credentials through GitHub repository Secrets. A final production run must archive its non-secret reports and preserve failed outputs for diagnosis.
+
+## Output privacy and review policy
+
+The GitHub repository is public. Therefore, raw book content, manuscripts, prompts, reference images, generated scenes, detailed visual-review reports and failed production packs must never be uploaded as GitHub Actions artifacts. Full diagnostics belong in a private Hugging Face dataset with write access restricted to the owner. GitHub may retain only a redacted run summary (run type, pass/fail, check names, durations and non-sensitive identifiers).
+
+A scene probe is not a publication run. Its private reference images and three scene images must be retained for the owner to inspect. A successful machine review is not a substitute for the owner's visual approval of character identity, recurring props, style and scene composition before a complete book is generated.
