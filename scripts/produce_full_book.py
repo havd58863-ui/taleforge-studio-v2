@@ -250,6 +250,11 @@ def _art_manifest(
         for required, image_path in zip(required_story_pages, images)
         if required and image_path and Path(image_path).is_file()
     )
+    story_images = [
+        str(image_path) if required and image_path and Path(image_path).is_file() else None
+        for required, image_path in zip(required_story_pages, images)
+        if required
+    ]
     missing_story_pages = expected_story_pages - generated_story_pages
     covers_complete = all(
         covers.get(side) and Path(str(covers[side])).is_file()
@@ -263,6 +268,11 @@ def _art_manifest(
         "images": [str(path) if path else None for path in images],
         "expected_story_pages": expected_story_pages,
         "generated_story_pages": generated_story_pages,
+        "story_images": story_images,
+        "scene_alignment_path": (
+            str(folder / "scene_alignment.json")
+            if (folder / "scene_alignment.json").is_file() else ""
+        ),
         "missing": missing_story_pages,
         "provider": provider or {},
         "placeholder": bool(placeholder),

@@ -145,7 +145,19 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
     plan_path = tmp_path / "visual_story_plan.json"
     plan_path.write_text("{}", encoding="utf-8")
     art_dir = tmp_path / "art"
-    expected_pages = len(list(art_dir.glob("page_*.png")))
+    art_dir.mkdir(exist_ok=True)
+    story_paths = [
+        str(path.resolve()) for path in sorted(art_dir.glob("page_*.png"))
+    ]
+    expected_pages = len(story_paths)
+    cover_paths = {}
+    for side in ("front", "back"):
+        cover = art_dir / f"cover_{side}.png"
+        if not cover.exists():
+            _sharp_image(cover)
+        cover_paths[side] = str(cover.resolve())
+    alignment_path = tmp_path / "scene_alignment.json"
+    alignment_path.write_text("{}", encoding="utf-8")
     art_manifest = tmp_path / "art_manifest.json"
     art_manifest.write_text(
         json.dumps(
@@ -154,8 +166,11 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
                 "missing": 0,
                 "expected_story_pages": expected_pages,
                 "generated_story_pages": expected_pages,
+                "story_images": story_paths,
+                "covers": cover_paths,
                 "covers_complete": True,
                 "scene_alignment": {"passed": True},
+                "scene_alignment_path": str(alignment_path),
                 "visual_style_bible": {"path": str(style_path), "passed": True},
                 "shot_plan": {
                     "path": str(plan_path), "passed": True, "portrait_risks": []
@@ -401,7 +416,8 @@ def test_gate_rejects_partial_story_coverage_and_missing_cover(tmp_path, monkeyp
     data = json.loads(art_manifest.read_text(encoding="utf-8"))
     data["expected_story_pages"] = 3
     data["generated_story_pages"] = 2
-    data["covers_complete"] = False
+    data["covers_complete"] = True
+    Path(data["covers"]["back"]).unlink()
     art_manifest.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
     gate = PublicationGateService().evaluate(

@@ -243,14 +243,38 @@ class PublicationGateService:
         missing_art = (art_manifest_data or {}).get("missing")
         expected_story_pages = (art_manifest_data or {}).get("expected_story_pages")
         generated_story_pages = (art_manifest_data or {}).get("generated_story_pages")
+        story_images = (art_manifest_data or {}).get("story_images") or []
+
+        def art_file_exists(value: Any) -> bool:
+            if not value:
+                return False
+            candidate = Path(str(value))
+            if candidate.is_file():
+                return True
+            return bool(art_dir and (Path(art_dir) / candidate).is_file())
+
         checks["story_page_coverage"] = bool(
             isinstance(expected_story_pages, int)
             and expected_story_pages > 0
             and generated_story_pages == expected_story_pages
+            and len(story_images) == expected_story_pages
+            and all(art_file_exists(image_path) for image_path in story_images)
         )
         if not checks["story_page_coverage"]:
             notes.append("art manifest must prove that every required story page has a real image")
-        checks["covers_complete"] = (art_manifest_data or {}).get("covers_complete") is True
+        cover_manifest = (art_manifest_data or {}).get("covers") or {}
+
+        def cover_file_exists(side: str) -> bool:
+            entry = cover_manifest.get(side) or {}
+            image = entry.get("image") if isinstance(entry, dict) else entry
+            image_path = image.get("path") if isinstance(image, dict) else image
+            return art_file_exists(image_path)
+
+        checks["covers_complete"] = bool(
+            (art_manifest_data or {}).get("covers_complete") is True
+            and cover_file_exists("front")
+            and cover_file_exists("back")
+        )
         if not checks["covers_complete"]:
             notes.append("front and back cover artwork must both exist before publication")
         checks["art_complete"] = bool(
@@ -359,7 +383,7 @@ class PublicationGateService:
         checks["visual_style_bible"] = bool(
             style_block.get("passed") is True
             and style_path is not None
-            and style_path.is_file()
+            and art_file_exists(style_path)
         )
         if not checks["visual_style_bible"]:
             notes.append("a present, validated visual style bible is required")
@@ -371,7 +395,7 @@ class PublicationGateService:
         checks["shot_plan"] = bool(
             plan_block.get("passed") is True
             and plan_path is not None
-            and plan_path.is_file()
+            and art_file_exists(plan_path)
             and not portrait_risks
         )
         if not checks["shot_plan"]:
@@ -381,7 +405,17 @@ class PublicationGateService:
             )
 
         scene_alignment = (art_manifest_data or {}).get("scene_alignment") or {}
-        checks["scene_alignment"] = scene_alignment.get("passed") is True
+        scene_alignment_path_value = str(
+            (art_manifest_data or {}).get("scene_alignment_path") or ""
+        ).strip()
+        scene_alignment_path = (
+            Path(scene_alignment_path_value) if scene_alignment_path_value else None
+        )
+        checks["scene_alignment"] = bool(
+            scene_alignment.get("passed") is True
+            and scene_alignment_path is not None
+            and art_file_exists(scene_alignment_path)
+        )
         if not checks["scene_alignment"]:
             notes.append("scene/text alignment must pass before publication")
 
