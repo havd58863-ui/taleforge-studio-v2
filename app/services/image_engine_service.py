@@ -66,6 +66,19 @@ def _hf_revision_kwargs(repo_or_path: str, environment_key: str) -> Dict[str, st
     }
 
 
+def _lora_load_kwargs(
+    repo_or_path: str,
+    environment_key: str,
+    *,
+    weight_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Pin remote LoRA weights to one immutable Hub revision when applicable."""
+    kwargs: Dict[str, Any] = _hf_revision_kwargs(repo_or_path, environment_key)
+    if weight_name:
+        kwargs["weight_name"] = weight_name
+    return kwargs
+
+
 class QualityGateError(RuntimeError):
     """Raised when every generated candidate fails the measured quality gate."""
 
@@ -1307,17 +1320,27 @@ class ImageEngineService:
                 feature_extractor=CLIPImageProcessor(),
             )
             pipe.set_ip_adapter_scale(self.ip_adapter_scale)
-        for lora in (self.style_lora, self.character_lora):
+        for lora, revision_key in (
+            (self.style_lora, "HF_STYLE_LORA_REVISION"),
+            (self.character_lora, "HF_CHARACTER_LORA_REVISION"),
+        ):
             if not lora:
                 continue
+            # Resolve revisions outside the optional-load handler: strict production
+            # must fail closed rather than silently continue with a mutable LoRA ref.
+            lora_kwargs = _lora_load_kwargs(lora, revision_key)
             try:
-                pipe.load_lora_weights(lora)
+                pipe.load_lora_weights(lora, **lora_kwargs)
             except Exception as exc:  # noqa: BLE001 - a missing optional LoRA must not stop the sheet path
                 print(f"diffusers LoRA skipped: {lora} ({type(exc).__name__}: {exc})", flush=True)
         if self.turbo_lora:
+            turbo_kwargs = _lora_load_kwargs(
+                self.turbo_lora,
+                "HF_TURBO_LORA_REVISION",
+                weight_name=self.turbo_weight_name or None,
+            )
             try:
-                kwargs = {"weight_name": self.turbo_weight_name} if self.turbo_weight_name else {}
-                pipe.load_lora_weights(self.turbo_lora, **kwargs)
+                pipe.load_lora_weights(self.turbo_lora, **turbo_kwargs)
                 print(
                     f"diffusers turbo LoRA loaded: {self.turbo_lora} "
                     f"({self.turbo_steps} steps, cfg {self.turbo_cfg})",
