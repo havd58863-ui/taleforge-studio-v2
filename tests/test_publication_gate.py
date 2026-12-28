@@ -612,3 +612,19 @@ def test_visual_review_rejects_changed_image_content_at_the_same_path(tmp_path, 
     assert gate["checks"]["story_page_coverage"] is True
     assert gate["checks"]["visual_review"] is False
     assert gate["publication_ready"] is False
+
+
+
+def test_reference_approval_rejects_duplicate_image_content_on_distinct_paths(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    character = manifest["characters"][0]
+    source = Path(character["images"]["close"][0]["path"])
+    duplicate = Path(character["images"]["full"][0]["path"])
+    duplicate.write_bytes(source.read_bytes())
+
+    result = PublicationGateService.reference_approval(manifest)
+
+    assert result["passed"] is False
