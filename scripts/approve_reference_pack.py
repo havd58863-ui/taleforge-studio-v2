@@ -105,6 +105,13 @@ def _resolve_probe_image(raw_path: object, probe_root: Path) -> Path:
         if any(part in {"", ".", ".."} for part in PurePosixPath(raw).parts):
             raise ValueError("scene probe image path contains traversal")
         candidate = probe_root / PurePosixPath(raw)
+    else:
+        parts = list(PurePosixPath(raw).parts)
+        art_indices = [index for index, part in enumerate(parts) if part.lower() == "art"]
+        if art_indices:
+            relative_parts = parts[art_indices[-1] + 1:]
+            if relative_parts and all(part not in {"", ".", ".."} for part in relative_parts):
+                candidate = probe_root / "art" / Path(*relative_parts)
     resolved = candidate.resolve(strict=True)
     resolved.relative_to(probe_root.resolve(strict=True))
     if not resolved.is_file():
@@ -223,6 +230,11 @@ def _approve_and_upload(args: argparse.Namespace) -> str:
 
     source_path = _safe_source_path(args.source_path)
     api = HfApi(token=token)
+    if not repo_id or repo_id == "auto":
+        identity = api.whoami().get("name", "")
+        if not identity:
+            raise RuntimeError("could not resolve the Hugging Face account for the private reference dataset")
+        repo_id = f"{identity}/taleforge-references"
     info = api.repo_info(repo_id=repo_id, repo_type="dataset")
     if getattr(info, "private", None) is not True:
         raise RuntimeError("reference source dataset must be private")
