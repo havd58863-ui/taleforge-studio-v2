@@ -97,6 +97,9 @@ jobs:
           if [ -n "${TALEFORGE_EXCLUDE_NICHES:-}" ]; then
             args+=(--exclude-niche "$TALEFORGE_EXCLUDE_NICHES")
           fi
+          if [ -n "${TALEFORGE_OLLAMA_SHELF_DATASET:-}" ]; then
+            args+=(--extra-dataset "$TALEFORGE_OLLAMA_SHELF_DATASET")
+          fi
           python scripts/kaggle_runner.py "${args[@]}"
           result=$?
           echo "exit_code=$result" >> "$GITHUB_OUTPUT"
