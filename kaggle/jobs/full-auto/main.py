@@ -10,11 +10,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 WORK = Path("/kaggle/working")
 JOB_STARTED = time.time()
@@ -100,14 +101,67 @@ def _find_code_root() -> Path | None:
     return None
 
 
+def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
+    """Extract Kaggle code archives without permitting ZIP path traversal."""
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve(strict=True)
+    with zipfile.ZipFile(archive_path) as archive:
+        members = archive.infolist()
+        if len(members) > 10000:
+            raise ValueError("code archive contains too many members")
+        if sum(item.file_size for item in members) > 8 * 1024 * 1024 * 1024:
+            raise ValueError("code archive exceeds the 8 GiB extraction limit")
+
+        planned = []
+        seen = set()
+        for member in members:
+            name = member.filename
+            if not name or "\\x00" in name or "\\\\" in name:
+                raise ValueError("code archive contains an invalid member path")
+            if name.startswith("/"):
+                raise ValueError("code archive contains an absolute path")
+            normalized = name[:-1] if member.is_dir() and name.endswith("/") else name
+            posix = PurePosixPath(normalized)
+            windows = PureWindowsPath(normalized)
+            parts = normalized.split("/")
+            if (
+                posix.is_absolute()
+                or windows.is_absolute()
+                or windows.drive
+                or any(part in {"", ".", ".."} for part in parts)
+            ):
+                raise ValueError("code archive contains an unsafe member path")
+            mode = (member.external_attr >> 16) & 0xFFFF
+            if stat.S_ISLNK(mode) or (mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode))):
+                raise ValueError("code archive contains a link or special file")
+            target = root.joinpath(*parts)
+            try:
+                resolved = target.resolve(strict=False)
+                resolved.relative_to(root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ValueError("code archive member escapes extraction root") from exc
+            key = str(resolved)
+            if key in seen:
+                raise ValueError("code archive contains duplicate paths")
+            seen.add(key)
+            planned.append((member, resolved, member.is_dir() or stat.S_ISDIR(mode)))
+
+        for member, target, is_dir in planned:
+            if is_dir:
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member, "r") as source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+
+
 def unpack_code() -> None:
     candidates = sorted(INPUT.glob("*/taleforge-code.zip"))
     if not candidates:
         candidates = sorted(INPUT.glob("*/*.zip"))
     if candidates:
         REPO.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(candidates[0]) as archive:
-            archive.extractall(REPO)
+        _safe_extract_zip(candidates[0], REPO)
         log(f"unpacked {candidates[0].name} into {REPO}")
         return
     source = _find_code_root()
@@ -799,6 +853,34 @@ def archive_output() -> Path:
     return Path(archive)
 
 
+def _classify_run_result(run_type: str, exit_code: int, report: dict) -> tuple[str, str, bool]:
+    """Separate execution completion from commercial publication readiness."""
+    publication_ready = False
+    if run_type == "publication":
+        if (
+            exit_code == 0
+            and report.get("status") == "PASS"
+            and report.get("publication_ready") is True
+        ):
+            return "complete", "", True
+        return "failed", str(report.get("error") or "publication release gate did not pass"), False
+    if run_type == "story_only":
+        if exit_code == 0 and report.get("status") == "story_only_complete":
+            return "complete", "", publication_ready
+        return "failed", str(report.get("error") or "story-only run failed"), publication_ready
+    if run_type in {"demo", "scene_probe"}:
+        if (
+            exit_code == 0
+            and report.get("status") == "PASS"
+            and report.get("publication_ready") is False
+        ):
+            return "complete", "", publication_ready
+        return "failed", str(report.get("error") or f"{run_type} run failed"), publication_ready
+    if exit_code == 0 and report.get("status") == "PASS":
+        return "complete", "", publication_ready
+    return "failed", str(report.get("error") or f"{run_type} job failed"), publication_ready
+
+
 def main() -> int:
     started = JOB_STARTED
     status = "failed"
@@ -806,39 +888,35 @@ def main() -> int:
     archive = None
     publication_ready = False
     report: dict = {}
+    run_type = "publication"
     try:
         load_job_config()
         load_attached_secrets()
         unpack_code()
         story_only = os.getenv("TALEFORGE_STORY_ONLY", "").strip().lower() in ("1", "true", "yes")
+        demo = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in ("1", "true", "yes")
+        scene_probe = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
+        run_type = "story_only" if story_only else "demo" if demo else "scene_probe" if scene_probe else "publication"
         if not story_only:
             install_system_tools()
         run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-lite.txt"], cwd=REPO)
         if not story_only:
             install_ml_dependencies()
         code, report = build()
-        publication_ready = bool(report.get("publication_ready"))
-        publish_references()
+        status, error, publication_ready = _classify_run_result(run_type, code, report)
+        # Machine-generated reference packs are probe material only. They do
+        # not become approved simply because automated image metrics passed.
+        if run_type == "publication" and status == "complete":
+            publish_outputs(report)
         publish_writer_feedback()
-        publish_outputs(report)
         archive = archive_output()
-        status = "complete" if code in (0, 1) and report else "failed"
-        if report.get("status") == "story_only_complete":
-            status = "complete"
-            error = ""
-        elif report.get("status") == "blocked":
-            status = "blocked"
-            error = str(report.get("error") or "reference pack is not approved")
-        elif status != "complete":
-            error = f"produce_full_book.py exited with {code} and no release report"
-        elif not publication_ready and report.get("status") != "story_only_complete":
-            error = str(report.get("error") or "production completed, but the publication gate did not pass")
     except Exception as exc:  # noqa: BLE001 - Kaggle needs a readable failure report
         error = f"{type(exc).__name__}: {exc}"
         log(error)
     finally:
         payload = {
             "status": status,
+            "run_type": run_type,
             "publication_ready": publication_ready,
             "quality_gate": report.get("quality_gate"),
             "story_only": report if report.get("status") == "story_only_complete" else None,
