@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request
+from werkzeug.utils import safe_join
 
 from app.extensions import db, redis_healthy
 from app.models import Product, Story
@@ -93,7 +94,10 @@ def _resolve_quality_image_path(root_name: object, relative_path: object) -> Pat
         root = Path(configured_root).resolve(strict=True)
         if not root.is_dir():
             raise LookupError("invalid_image_root")
-        candidate = root.joinpath(*parts).resolve(strict=True)
+        safe_candidate = safe_join(str(root), relative_path)
+        if safe_candidate is None:
+            raise ValueError("invalid_image_path")
+        candidate = Path(safe_candidate).resolve(strict=True)
         candidate.relative_to(root)
     except LookupError:
         raise
