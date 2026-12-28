@@ -18,6 +18,7 @@ from app.services.ollama_runtime_service import OllamaServer
 from app.services.prefect_orchestration_service import PrefectOrchestrationService
 from app.services.story_ingest_service import StoryIngestError, StoryIngestService
 from hf_revision import resolve_hf_revision
+from app.services.image_engine_service import _lora_load_kwargs
 from scripts.verify_upload import remote_files
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -290,3 +291,58 @@ def test_image_engine_pins_all_remote_lora_sources_to_immutable_revisions():
         assert revision_key in source
     assert "_lora_load_kwargs(lora, revision_key)" in source
     assert '_lora_load_kwargs(self.turbo_lora, "HF_TURBO_LORA_REVISION"' in source
+
+
+
+@pytest.mark.parametrize(
+    ("environment_key", "revision"),
+    [
+        ("HF_STYLE_LORA_REVISION", "a" * 40),
+        ("HF_CHARACTER_LORA_REVISION", "b" * 40),
+        ("HF_TURBO_LORA_REVISION", "c" * 40),
+    ],
+)
+def test_lora_load_kwargs_pins_remote_repositories(monkeypatch, environment_key, revision):
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.setenv(environment_key, revision)
+
+    kwargs = _lora_load_kwargs(
+        "org/character-lora",
+        environment_key,
+        weight_name="adapter.safetensors",
+    )
+
+    assert kwargs == {
+        "revision": revision,
+        "weight_name": "adapter.safetensors",
+    }
+
+
+def test_lora_load_kwargs_does_not_resolve_revisions_for_local_paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.delenv("HF_STYLE_LORA_REVISION", raising=False)
+    local_lora = tmp_path / "character-lora"
+    local_lora.mkdir()
+
+    kwargs = _lora_load_kwargs(
+        str(local_lora),
+        "HF_STYLE_LORA_REVISION",
+        weight_name="adapter.safetensors",
+    )
+
+    assert kwargs == {"weight_name": "adapter.safetensors"}
+
+
+def test_lora_load_kwargs_propagates_strict_revision_resolution_failure(monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "true")
+    monkeypatch.delenv("HF_STYLE_LORA_REVISION", raising=False)
+
+    def fail_closed(*args, **kwargs):
+        raise RuntimeError("immutable revision resolution failed")
+
+    monkeypatch.setattr(
+        "app.services.image_engine_service.resolve_hf_revision",
+        fail_closed,
+    )
+    with pytest.raises(RuntimeError, match="immutable revision resolution failed"):
+        _lora_load_kwargs("org/character-lora", "HF_STYLE_LORA_REVISION")
