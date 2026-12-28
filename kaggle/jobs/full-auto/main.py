@@ -715,7 +715,7 @@ def build() -> tuple[int, dict]:
 
     timings: dict = {}
     probe_mode = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
-    if not probe_mode:
+    if not probe_mode and not story_only:
         source_reference_dir = Path(
             os.getenv("TALEFORGE_APPROVED_REFERENCE_DIR", "").strip()
         ).resolve(strict=True)
