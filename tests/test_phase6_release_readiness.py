@@ -46,12 +46,18 @@ def test_full_auto_workflow_is_manual_and_waits_for_publication_result():
     assert "reference_fingerprint:" in full_auto
     assert "--reference-fingerprint" in full_auto
     assert "args+=(--extra-dataset \"$TALEFORGE_OLLAMA_SHELF_DATASET\")" in full_auto
+    assert 'REFERENCE_FINGERPRINT: ${{ inputs.reference_fingerprint || \'\' }}' in full_auto
+    assert 'fingerprint="$REFERENCE_FINGERPRINT"' in full_auto
+    assert 'args+=(--reference-fingerprint "$REFERENCE_FINGERPRINT")' in full_auto
+    assert 'run_type == "publication" and outcome == "success" and runner_exit == "0"' in full_auto
     approval = (ROOT / ".github/workflows/approve-reference-pack.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in approval
     assert "confirm_references" in approval
     assert "confirm_scenes" in approval
     assert "github.actor" in approval
     assert "scripts/approve_reference_pack.py" in approval
+    assert "SOURCE_PATH: ${{ inputs.source_path }}" in approval
+    assert '--source-path "$SOURCE_PATH"' in approval
 
 
 def test_training_workflows_remain_independent_from_book_publication():
