@@ -9,10 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_ci_runs_ruff_pytest_release_pack_and_completeness():
-    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "ruff check app scripts tests" in text
-    assert "python -m pytest -q" in text
+def test_ci_uses_unified_quality_gate_and_preserves_release_checks():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
+    assert "python scripts/verify_local.py --security" in workflow
+    assert '"ruff"' in verifier
+    assert '"pytest"' in verifier
+    assert '"--follow-imports=silent"' in verifier
+    assert '"--exit-zero"' in verifier
+    assert '"-ll"' in verifier
+    assert '"pip-audit"' in verifier
     assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in text
     assert "scripts/verify_upload.py --path ." in text
     assert "ghostscript" in text
@@ -51,8 +57,15 @@ def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
         assert heavy in optional
     assert "-r requirements-lite.txt" in full
     assert "-r requirements-optional.txt" in full
-    for required in ("reportlab", "pymupdf", "pillow", "numpy"):
+    for required in ("reportlab", "pymupdf", "pillow", "numpy", "defusedxml"):
         assert required in lite
+    assert "flask==3.1.3" in lite
+    assert "pillow==13.0.0" in lite
+    assert "python-dotenv==1.2.5" in lite
+    assert "requests==2.33.0" in lite
+    dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").lower()
+    assert "pytest==9.0.3" in dev
+    assert "--ignore-vuln" in (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
 
 
 def test_env_example_documents_the_production_path():
@@ -68,7 +81,7 @@ def test_env_example_documents_the_production_path():
 
 def test_verify_upload_reports_complete_tree():
     result = subprocess.run(
-        [sys.executable, "scripts/verify_upload.py", "--path", str(ROOT)],
+        [sys.executable, "scripts/verify_upload.py", "--path", str(ROOT), "--tracked-only"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -99,3 +112,17 @@ def test_unified_demo_command_writes_a_release_report(tmp_path):
     assert Path(report["artifacts"]["epub"]).exists()
     assert Path(report["artifacts"]["screen_pdf"]).exists()
     assert report["epub_validation"]["passed"] is True
+
+
+def test_application_does_not_use_pillow_imagemath_on_untrusted_images():
+    for root in (ROOT / "app", ROOT / "scripts"):
+        for path in root.rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            forbidden = (
+                "from PIL import ImageMath",
+                "import PIL.ImageMath",
+                "ImageMath.",
+            )
+            assert not any(token in source for token in forbidden), (
+                f"review Pillow ImageMath usage in {path}"
+            )

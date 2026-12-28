@@ -15,8 +15,7 @@ import argparse
 import json
 import os
 import subprocess
-import urllib.error
-import urllib.request
+import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
@@ -153,16 +152,21 @@ def _gitignored(name: str) -> bool:
     return False
 
 
-def local_files(root: Path) -> Set[str]:
+def local_files(root: Path, *, tracked_only: bool = False) -> Set[str]:
+    """List repository files, optionally excluding all untracked working-tree artifacts."""
+    command = ["git", "ls-files", "--cached"]
+    if not tracked_only:
+        command.extend(["--others", "--exclude-standard"])
     try:
         result = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-            cwd=str(root), capture_output=True, text=True, timeout=60,
+            command, cwd=str(root), capture_output=True, text=True, timeout=60,
         )
-        if result.returncode == 0 and result.stdout.strip():
+        if result.returncode == 0:
             return {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    except Exception:
+    except OSError:
         pass
+    if tracked_only:
+        raise RuntimeError("tracked-only inventory requires a Git checkout")
     skip = {"__pycache__", ".git", ".pytest_cache", ".venv", "node_modules", ".mypy_cache", "instance"}
     files: Set[str] = set()
     for path in root.rglob("*"):
@@ -176,20 +180,22 @@ def local_files(root: Path) -> Set[str]:
 
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
+    """Read a repository tree through the validated HTTPS GitHub API."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise SystemExit("repository must use the owner/repository form")
     headers = {"User-Agent": "taleforge-verify"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     for branch in ("main", "master"):
         url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
-        request = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read())
-            return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                continue
-            raise
+        response = requests.get(
+            url, headers=headers, timeout=30, allow_redirects=False
+        )
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
     raise SystemExit(
         "GitHub returned 404 for this repository.\n"
         "Either it is private (add GITHUB_TOKEN and retry) or nothing was pushed yet."
@@ -201,6 +207,10 @@ def main() -> int:
     parser.add_argument("--path", default=".", help="local clone path")
     parser.add_argument("--remote", default="", help="owner/repo — check GitHub instead of disk")
     parser.add_argument("--strict-books", action="store_true", help="require output/library too")
+    parser.add_argument(
+        "--tracked-only", action="store_true",
+        help="inspect only Git-tracked files, excluding temporary test artifacts",
+    )
     args = parser.parse_args()
 
     if args.remote:
@@ -211,7 +221,7 @@ def main() -> int:
         if not root.exists():
             print(f"path not found: {root}")
             return 1
-        files = local_files(root)
+        files = local_files(root, tracked_only=args.tracked_only)
         source = str(root)
 
     by_dir: Dict[str, int] = {}
