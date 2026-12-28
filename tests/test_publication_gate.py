@@ -840,7 +840,12 @@ def test_manual_reference_approval_binds_fingerprint_to_exact_assets(tmp_path):
     for page in (1, 2, 8):
         image = art / f"page_{page:03d}.png"
         _sharp_image(image, size=(512, 512), seed=page)
-        reviews.append({"page": page, "passed": True, "image": str(image)})
+        reviews.append({
+            "page": page,
+            "passed": True,
+            "image": str(image),
+            "image_sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+        })
     probe_path = tmp_path / "scene_probe_report.json"
     probe_path.write_text(json.dumps({
         "status": "PASS",
