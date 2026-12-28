@@ -1,6 +1,7 @@
 """Strict publication gate: KDP geometry, 300 dpi, reference and EPUB."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -593,5 +594,41 @@ def test_visual_review_rejects_a_report_for_a_different_image(tmp_path, monkeypa
         proofreading_report={"available": True, "passed": True},
     )
 
+    assert gate["checks"]["visual_review"] is False
+    assert gate["publication_ready"] is False
+
+
+
+def test_visual_review_rejects_changed_image_content_at_the_same_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    page_image = art / "page_001.png"
+    _sharp_image(page_image)
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, reference)
+    review_path = tmp_path / "visual_review.json"
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    review["pages"][0]["image"] = str(page_image.resolve())
+    review["pages"][0]["image_sha256"] = hashlib.sha256(page_image.read_bytes()).hexdigest()
+    review_path.write_text(json.dumps(review), encoding="utf-8")
+
+    # Replace the illustration without changing its path; a prior review is stale.
+    _sharp_image(page_image, seed=13)
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(reference),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(review_path),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+
+    assert gate["checks"]["story_page_coverage"] is True
     assert gate["checks"]["visual_review"] is False
     assert gate["publication_ready"] is False
