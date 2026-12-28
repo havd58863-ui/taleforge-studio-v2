@@ -249,7 +249,7 @@ def discover_approved_reference_pack() -> Path:
     if gate.get("passed") is not True:
         raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
 
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Kaggle input datasets are read-only; writable normalization happens in build().
     return root
 
 
@@ -714,6 +714,57 @@ def build() -> tuple[int, dict]:
     from app.services.production_lessons_service import ProductionLessonsService
 
     timings: dict = {}
+    probe_mode = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
+    if not probe_mode:
+        source_reference_dir = Path(
+            os.getenv("TALEFORGE_APPROVED_REFERENCE_DIR", "").strip()
+        ).resolve(strict=True)
+        reference_dir = out / "references"
+        shutil.rmtree(reference_dir, ignore_errors=True)
+        shutil.copytree(source_reference_dir, reference_dir)
+        manifest_path = reference_dir / "reference_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        root = reference_dir.resolve(strict=True)
+
+        def resolve_reference_asset(raw: object) -> str:
+            if not isinstance(raw, str) or not raw.strip():
+                raise RuntimeError("approved reference manifest contains an empty image path")
+            value = raw.strip().replace("\\\\", "/")
+            posix = PurePosixPath(value)
+            windows = PureWindowsPath(value)
+            if (
+                "\\x00" in value
+                or posix.is_absolute()
+                or windows.drive
+                or any(part in {"", ".", ".."} for part in posix.parts)
+            ):
+                raise RuntimeError("approved reference manifest contains an unsafe relative path")
+            resolved = (root / Path(*posix.parts)).resolve(strict=True)
+            resolved.relative_to(root)
+            if not resolved.is_file():
+                raise RuntimeError("approved reference asset is not a file")
+            return str(resolved)
+
+        sheet = manifest.get("sheet") or {}
+        if sheet.get("path"):
+            sheet["path"] = resolve_reference_asset(sheet["path"])
+        for character in manifest.get("characters") or []:
+            for view in ("close", "medium", "full"):
+                for entry in (character.get("images") or {}).get(view) or []:
+                    if not isinstance(entry, dict):
+                        raise RuntimeError("approved reference manifest contains a malformed image entry")
+                    entry["path"] = resolve_reference_asset(entry.get("path"))
+
+        from app.services.publication_gate_service import PublicationGateService
+        fingerprint = os.getenv("TALEFORGE_REFERENCE_FINGERPRINT", "").strip().lower()
+        current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+        if current_fingerprint != fingerprint:
+            raise RuntimeError("reference assets changed after manual approval")
+        gate = PublicationGateService.reference_approval(manifest)
+        if gate.get("passed") is not True:
+            raise RuntimeError(f"approved reference pack failed revalidation: {gate.get('reason')}")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.environ["TALEFORGE_APPROVED_REFERENCE_DIR"] = str(reference_dir)
     plan = plan_gpus(dual=os.getenv("TALEFORGE_DUAL_GPU", "").strip().lower() in ("1", "true", "yes"))
     _write_json(WORK / "gpu_plan.json", plan.to_dict())
     server, tree = _start_ollama(gpu_visible=plan.writer_visible or "0")
