@@ -708,7 +708,15 @@ def quality_image():
     if not all(math.isfinite(value) and value > 0 for value in page):
         return jsonify({"error": "invalid_page_dimensions"}), 400
 
-    return jsonify(QualityService.evaluate_image(str(path), page_mm=page))
+    root_config_key = _QUALITY_IMAGE_ROOTS[str(payload.get("root"))]
+    trusted_root = Path(current_app.config[root_config_key]).resolve(strict=True)
+    return jsonify(
+        QualityService.evaluate_image(
+            str(path),
+            page_mm=page,
+            allowed_root=str(trusted_root),
+        )
+    )
 
 
 @api_bp.route("/images/cmyk", methods=["POST"])
