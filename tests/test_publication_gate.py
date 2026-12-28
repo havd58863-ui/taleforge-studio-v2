@@ -36,10 +36,11 @@ def _sharp_image(path: Path, size=(1870, 2770), seed: int = 0) -> None:
 
 
 def _rewrite_png_metadata(path: Path) -> None:
-    with Image.open(path) as image:
-        info = PngImagePlugin.PngInfo()
-        info.add_text("quality-review", "metadata-updated")
-        image.save(path, format="PNG", pnginfo=info)
+    with Image.open(path) as source:
+        image = source.copy()
+    info = PngImagePlugin.PngInfo()
+    info.add_text("quality-review", "metadata-updated")
+    image.save(path, format="PNG", pnginfo=info)
 
 
 def _passing_quality(path: str, **_kwargs) -> dict:

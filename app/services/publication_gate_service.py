@@ -121,7 +121,11 @@ class PublicationGateService:
                     quality_metrics = quality_report.get("metrics") or {}
                     recorded_hash = str(quality_metrics.get("content_hash") or "")
                     recorded_sha256 = str(quality_metrics.get("image_sha256") or "")
-                    if quality_report.get("passed") is not True or not recorded_hash or not recorded_sha256:
+                    if (
+                        quality_report.get("passed") is not True
+                        or not recorded_hash
+                        or not recorded_sha256
+                    ):
                         continue
                     path_value = str(entry.get("path") or "").strip()
                     if not path_value:
@@ -132,7 +136,9 @@ class PublicationGateService:
                             continue
                         resolved = candidate.resolve()
                         content_hash = QualityService._hashes(str(resolved))["content_hash"]
-                        image_sha256 = hashlib.sha256(resolved.read_bytes()).hexdigest()
+                        image_sha256 = hashlib.sha256(
+                            resolved.read_bytes()
+                        ).hexdigest()
                     except OSError:
                         continue
                     if content_hash != recorded_hash or image_sha256 != recorded_sha256:
@@ -163,7 +169,9 @@ class PublicationGateService:
             try:
                 resolved_sheet = sheet_path.resolve()
                 sheet_current_hash = QualityService._hashes(str(resolved_sheet))["content_hash"]
-                sheet_current_sha256 = hashlib.sha256(resolved_sheet.read_bytes()).hexdigest()
+                sheet_current_sha256 = hashlib.sha256(
+                    resolved_sheet.read_bytes()
+                ).hexdigest()
             except OSError:
                 sheet_current_hash = ""
                 sheet_current_sha256 = ""
@@ -184,7 +192,10 @@ class PublicationGateService:
                 "and at least ten distinct images overall"
             )
         elif not sheet_ok:
-            reason = "the approved reference sheet is missing, changed after quality review, or failed its print gate"
+            reason = (
+                "the approved reference sheet is missing, changed after quality review, "
+                "or failed its print gate"
+            )
         return {
             "passed": passed,
             "reason": reason,
