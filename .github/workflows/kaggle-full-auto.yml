@@ -23,6 +23,10 @@ on:
         description: "Comma-separated market tropes to skip"
         required: false
         default: "moving_house"
+      reference_fingerprint:
+        description: "Human-approved SHA-256 reference fingerprint from the private approval workflow (production only)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -69,6 +73,10 @@ jobs:
             echo "::error::TALEFORGE_OLLAMA_SHELF_DATASET is required for scene probes and production runs"
             exit 1
           fi
+          if [ "${TALEFORGE_KAGGLE_DEMO:-false}" != "true" ] && [ "${TALEFORGE_SCENE_PROBE:-false}" != "true" ]; then
+            fingerprint="${{ inputs.reference_fingerprint }}"
+            [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::A human-approved 64-character reference_fingerprint is required for full production"; exit 1; }
+          fi
 
       - name: Run Kaggle kernel and wait for evidence
         id: dispatch
@@ -79,6 +87,9 @@ jobs:
                 --download-dir "$RUNNER_TEMP/taleforge-kaggle-output"
                 --hf-repo "$HF_REPO_ID"
                 --hf-diagnostics-repo "$HF_REFERENCES_REPO")
+          if [ -n "${{ inputs.reference_fingerprint }}" ]; then
+            args+=(--reference-fingerprint "${{ inputs.reference_fingerprint }}")
+          fi
           if [ "${TALEFORGE_SCENE_PROBE:-false}" = "true" ]; then
             args+=(--scene-probe)
           fi
