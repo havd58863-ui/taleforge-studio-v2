@@ -248,9 +248,81 @@ def discover_approved_reference_pack() -> Path:
     gate = PublicationGateService.reference_approval(manifest)
     if gate.get("passed") is not True:
         raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
+    _verify_approved_scene_probe(reference_root)
 
     # Kaggle input datasets are read-only; writable normalization happens in build().
     return root
+
+
+def _verify_approved_scene_probe(reference_root: Path) -> dict:
+    """Verify the exact three scene images and review report that the owner approved."""
+    reference_root = Path(reference_root).resolve(strict=True)
+    approval_root = reference_root.parent
+    manifest_path = reference_root / "reference_manifest.json"
+    report_path = approval_root / "scene_probe_report.json"
+    scene_art_root = approval_root / "scene_art"
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    approval = manifest.get("approval") or {}
+    expected_report_sha = str(approval.get("scene_probe_sha256") or "").strip().lower()
+    if len(expected_report_sha) != 64:
+        raise RuntimeError("human approval is missing the scene-probe report fingerprint")
+    actual_report_sha = hashlib.sha256(report_path.read_bytes()).hexdigest()
+    if actual_report_sha != expected_report_sha:
+        raise RuntimeError("scene probe report changed after human approval")
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    reviews = report.get("reviews") or []
+    if report.get("status") != "PASS" or report.get("failures") != 0 or len(reviews) != 3:
+        raise RuntimeError("approved scene probe must contain exactly three passing scene reviews")
+
+    approved = approval.get("scene_probe_reviews") or []
+    if len(approved) != 3:
+        raise RuntimeError("human approval must bind exactly three scene image digests")
+    approved_by_page = {
+        int(item.get("page") or 0): item
+        for item in approved
+        if isinstance(item, dict)
+    }
+    report_by_page = {
+        int(item.get("page") or 0): item
+        for item in reviews
+        if isinstance(item, dict)
+    }
+    if len(approved_by_page) != 3 or set(approved_by_page) != set(report_by_page):
+        raise RuntimeError("approved scene probe page coverage does not match its report")
+
+    verified = []
+    for page_number in sorted(approved_by_page):
+        expected = approved_by_page[page_number]
+        review = report_by_page[page_number]
+        if review.get("passed") is not True:
+            raise RuntimeError(f"scene probe page {page_number} did not pass its visual review")
+        filename = str(expected.get("filename") or "").strip()
+        expected_sha = str(expected.get("sha256") or "").strip().lower()
+        if (
+            not filename
+            or Path(filename).name != filename
+            or len(expected_sha) != 64
+            or any(char not in "0123456789abcdef" for char in expected_sha)
+        ):
+            raise RuntimeError("human approval contains an invalid scene image digest")
+        report_sha = str(review.get("image_sha256") or "").strip().lower()
+        if report_sha != expected_sha:
+            raise RuntimeError(f"scene probe page {page_number} digest does not match the approved report")
+        image_path = (scene_art_root / filename).resolve(strict=True)
+        image_path.relative_to(scene_art_root.resolve(strict=True))
+        if not image_path.is_file():
+            raise RuntimeError(f"approved scene image for page {page_number} is missing")
+        actual_sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        if actual_sha != expected_sha:
+            raise RuntimeError(f"approved scene image for page {page_number} changed after human review")
+        verified.append({
+            "page": page_number,
+            "filename": filename,
+            "sha256": actual_sha,
+        })
+    return {"status": "PASS", "reviews": verified}
 
 
 def install_system_tools() -> None:
