@@ -117,6 +117,11 @@ class PublicationGateService:
                 for entry in images.get(view) or []:
                     if not isinstance(entry, dict) or entry.get("passed") is not True:
                         continue
+                    quality_report = entry.get("quality") or {}
+                    quality_metrics = quality_report.get("metrics") or {}
+                    recorded_hash = str(quality_metrics.get("content_hash") or "")
+                    if quality_report.get("passed") is not True or not recorded_hash:
+                        continue
                     path_value = str(entry.get("path") or "").strip()
                     if not path_value:
                         continue
@@ -127,6 +132,8 @@ class PublicationGateService:
                         resolved = candidate.resolve()
                         content_hash = QualityService._hashes(str(resolved))["content_hash"]
                     except OSError:
+                        continue
+                    if content_hash != recorded_hash:
                         continue
                     view_paths.add(str(resolved))
                     view_hashes.add(content_hash)
@@ -143,12 +150,20 @@ class PublicationGateService:
                 break
         sheet = manifest.get("sheet") or {}
         sheet_quality = sheet.get("quality") or {}
+        sheet_metrics = sheet_quality.get("metrics") or {}
+        sheet_recorded_hash = str(sheet_metrics.get("content_hash") or "")
         sheet_value = str(sheet.get("path") or "").strip()
         sheet_path = Path(sheet_value) if sheet_value else None
+        sheet_current_hash = ""
+        if sheet_path is not None and sheet_path.is_file():
+            try:
+                sheet_current_hash = QualityService._hashes(str(sheet_path.resolve()))["content_hash"]
+            except OSError:
+                sheet_current_hash = ""
         sheet_ok = bool(
             sheet_quality.get("passed") is True
-            and sheet_path is not None
-            and sheet_path.is_file()
+            and sheet_recorded_hash
+            and sheet_current_hash == sheet_recorded_hash
         )
         passed = bool(manifest.get("approved")) and complete and sheet_ok
         reason = ""
@@ -160,7 +175,7 @@ class PublicationGateService:
                 "and at least ten distinct images overall"
             )
         elif not sheet_ok:
-            reason = "the approved reference sheet is missing or failed its print gate"
+            reason = "the approved reference sheet is missing, changed after quality review, or failed its print gate"
         return {
             "passed": passed,
             "reason": reason,

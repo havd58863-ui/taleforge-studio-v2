@@ -137,7 +137,10 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
             entries.append({
                 "path": str(image),
                 "passed": True,
-                "quality": {"metrics": {"content_hash": QualityService._hashes(str(image))["content_hash"]}},
+                "quality": {
+                    "passed": True,
+                    "metrics": {"content_hash": QualityService._hashes(str(image))["content_hash"]},
+                },
             })
         character_images[view] = entries
     manifest.write_text(
@@ -147,7 +150,13 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
                 "characters": [
                     {"name": "Luna", "passed": True, "images": character_images}
                 ],
-                "sheet": {"path": str(reference), "quality": {"passed": True}},
+                "sheet": {
+                    "path": str(reference),
+                    "quality": {
+                        "passed": True,
+                        "metrics": {"content_hash": QualityService._hashes(str(reference))["content_hash"]},
+                    },
+                },
             }
         ),
         encoding="utf-8",
@@ -685,6 +694,19 @@ def test_reference_approval_rejects_image_replaced_after_quality_review(tmp_path
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     entry = manifest["characters"][0]["images"]["close"][0]
     _sharp_image(Path(entry["path"]), size=(512, 512), seed=101)
+
+    result = PublicationGateService.reference_approval(manifest)
+
+    assert result["passed"] is False
+
+
+
+def test_reference_approval_rejects_sheet_changed_after_quality_review(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    _sharp_image(reference, size=(2048, 2048), seed=111)
 
     result = PublicationGateService.reference_approval(manifest)
 
