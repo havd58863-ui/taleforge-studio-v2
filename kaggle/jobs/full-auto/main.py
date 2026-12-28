@@ -132,7 +132,8 @@ def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
             ):
                 raise ValueError("code archive contains an unsafe member path")
             mode = (member.external_attr >> 16) & 0xFFFF
-            if stat.S_ISLNK(mode) or (mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode))):
+            file_type = stat.S_IFMT(mode)
+            if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
                 raise ValueError("code archive contains a link or special file")
             target = root.joinpath(*parts)
             try:
