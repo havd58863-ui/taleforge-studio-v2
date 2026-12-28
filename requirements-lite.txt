@@ -3,21 +3,21 @@
 # Heavy ML/research/deployment packages live in requirements-optional.txt.
 
 # --- Core web layer ---
-Flask==3.1.0
+Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
-python-dotenv==1.0.1
-pydantic>=2.10,<3
-gunicorn==22.0.0
-requests==2.32.2
-redis>=8.2.0,<9  # prefect 3.9.9 requires redis>=8.2.0
+python-dotenv==1.2.4
+pydantic>=2.14.4,<3
+gunicorn==27.0.1
+requests==2.34.2
+redis>=8.2.1,<9  # prefect 3.9.9 requires redis>=8.2.0
 
 # --- Typography / multilingual print text ---
-arabic-reshaper==3.0.1
+arabic-reshaper==3.1.0
 python-bidi==0.6.12
-pyphen==0.18.1
+pyphen==0.19.0
 
 # --- Images / print / PDF inspection ---
-Pillow==10.4.0
-reportlab==4.2.0
-PyMuPDF>=1.24.10,<3
-numpy==2.1.3
+Pillow==13.0.0
+reportlab==5.2.0
+PyMuPDF>=2.3,<3
+numpy==2.5.5
