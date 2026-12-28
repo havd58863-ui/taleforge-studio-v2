@@ -120,7 +120,8 @@ class PublicationGateService:
                     quality_report = entry.get("quality") or {}
                     quality_metrics = quality_report.get("metrics") or {}
                     recorded_hash = str(quality_metrics.get("content_hash") or "")
-                    if quality_report.get("passed") is not True or not recorded_hash:
+                    recorded_sha256 = str(quality_metrics.get("image_sha256") or "")
+                    if quality_report.get("passed") is not True or not recorded_hash or not recorded_sha256:
                         continue
                     path_value = str(entry.get("path") or "").strip()
                     if not path_value:
@@ -131,9 +132,10 @@ class PublicationGateService:
                             continue
                         resolved = candidate.resolve()
                         content_hash = QualityService._hashes(str(resolved))["content_hash"]
+                        image_sha256 = hashlib.sha256(resolved.read_bytes()).hexdigest()
                     except OSError:
                         continue
-                    if content_hash != recorded_hash:
+                    if content_hash != recorded_hash or image_sha256 != recorded_sha256:
                         continue
                     view_paths.add(str(resolved))
                     view_hashes.add(content_hash)
@@ -152,18 +154,25 @@ class PublicationGateService:
         sheet_quality = sheet.get("quality") or {}
         sheet_metrics = sheet_quality.get("metrics") or {}
         sheet_recorded_hash = str(sheet_metrics.get("content_hash") or "")
+        sheet_recorded_sha256 = str(sheet_metrics.get("image_sha256") or "")
         sheet_value = str(sheet.get("path") or "").strip()
         sheet_path = Path(sheet_value) if sheet_value else None
         sheet_current_hash = ""
+        sheet_current_sha256 = ""
         if sheet_path is not None and sheet_path.is_file():
             try:
-                sheet_current_hash = QualityService._hashes(str(sheet_path.resolve()))["content_hash"]
+                resolved_sheet = sheet_path.resolve()
+                sheet_current_hash = QualityService._hashes(str(resolved_sheet))["content_hash"]
+                sheet_current_sha256 = hashlib.sha256(resolved_sheet.read_bytes()).hexdigest()
             except OSError:
                 sheet_current_hash = ""
+                sheet_current_sha256 = ""
         sheet_ok = bool(
             sheet_quality.get("passed") is True
             and sheet_recorded_hash
             and sheet_current_hash == sheet_recorded_hash
+            and sheet_recorded_sha256
+            and sheet_current_sha256 == sheet_recorded_sha256
         )
         passed = bool(manifest.get("approved")) and complete and sheet_ok
         reason = ""

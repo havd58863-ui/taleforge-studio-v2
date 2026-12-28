@@ -208,6 +208,7 @@ class QualityService:
         metrics = QualityService.analyze_image(image_path, page_mm)
         hashes = QualityService._hashes(image_path)
         metrics.update(hashes)
+        metrics["image_sha256"] = hashlib.sha256(Path(image_path).read_bytes()).hexdigest()
 
         expected = expected_aspect or (page_mm[0] / max(1e-6, page_mm[1]))
         actual_aspect = metrics["width_px"] / max(1, metrics["height_px"])

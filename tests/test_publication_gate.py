@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, PngImagePlugin
 
 from app.services.publication_gate_service import PublicationGateService
 from app.services.quality_service import QualityService
@@ -33,6 +33,13 @@ def _sharp_image(path: Path, size=(1870, 2770), seed: int = 0) -> None:
         fill=(10, 15, 25),
     )
     image.save(path)
+
+
+def _rewrite_png_metadata(path: Path) -> None:
+    with Image.open(path) as image:
+        info = PngImagePlugin.PngInfo()
+        info.add_text("quality-review", "metadata-updated")
+        image.save(path, format="PNG", pnginfo=info)
 
 
 def _passing_quality(path: str, **_kwargs) -> dict:
@@ -139,7 +146,10 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
                 "passed": True,
                 "quality": {
                     "passed": True,
-                    "metrics": {"content_hash": QualityService._hashes(str(image))["content_hash"]},
+                    "metrics": {
+                        "content_hash": QualityService._hashes(str(image))["content_hash"],
+                        "image_sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+                    },
                 },
             })
         character_images[view] = entries
@@ -154,7 +164,10 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
                     "path": str(reference),
                     "quality": {
                         "passed": True,
-                        "metrics": {"content_hash": QualityService._hashes(str(reference))["content_hash"]},
+                        "metrics": {
+                            "content_hash": QualityService._hashes(str(reference))["content_hash"],
+                            "image_sha256": hashlib.sha256(reference.read_bytes()).hexdigest(),
+                        },
                     },
                 },
             }
@@ -693,7 +706,12 @@ def test_reference_approval_rejects_image_replaced_after_quality_review(tmp_path
     manifest_path, _ = _write_manifests(tmp_path, reference)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     entry = manifest["characters"][0]["images"]["close"][0]
-    _sharp_image(Path(entry["path"]), size=(512, 512), seed=101)
+    path = Path(entry["path"])
+    prior_content_hash = QualityService._hashes(str(path))["content_hash"]
+    prior_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    _rewrite_png_metadata(path)
+    assert QualityService._hashes(str(path))["content_hash"] == prior_content_hash
+    assert hashlib.sha256(path.read_bytes()).hexdigest() != prior_sha256
 
     result = PublicationGateService.reference_approval(manifest)
 
@@ -706,7 +724,11 @@ def test_reference_approval_rejects_sheet_changed_after_quality_review(tmp_path)
     _sharp_image(reference, size=(2048, 2048))
     manifest_path, _ = _write_manifests(tmp_path, reference)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    _sharp_image(reference, size=(2048, 2048), seed=111)
+    prior_content_hash = QualityService._hashes(str(reference))["content_hash"]
+    prior_sha256 = hashlib.sha256(reference.read_bytes()).hexdigest()
+    _rewrite_png_metadata(reference)
+    assert QualityService._hashes(str(reference))["content_hash"] == prior_content_hash
+    assert hashlib.sha256(reference.read_bytes()).hexdigest() != prior_sha256
 
     result = PublicationGateService.reference_approval(manifest)
 
