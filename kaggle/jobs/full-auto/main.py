@@ -988,12 +988,12 @@ def main() -> int:
         demo = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in ("1", "true", "yes")
         scene_probe = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
         run_type = "story_only" if story_only else "demo" if demo else "scene_probe" if scene_probe else "publication"
-        if run_type == "publication":
-            approved_reference_dir = discover_approved_reference_pack()
-            os.environ["TALEFORGE_APPROVED_REFERENCE_DIR"] = str(approved_reference_dir)
         if not story_only:
             install_system_tools()
         run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-lite.txt"], cwd=REPO)
+        if run_type == "publication":
+            approved_reference_dir = discover_approved_reference_pack()
+            os.environ["TALEFORGE_APPROVED_REFERENCE_DIR"] = str(approved_reference_dir)
         if not story_only:
             install_ml_dependencies()
         code, report = build()
