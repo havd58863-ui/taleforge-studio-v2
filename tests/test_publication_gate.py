@@ -175,6 +175,15 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
         ),
         encoding="utf-8",
     )
+    if approved:
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+        payload["approval"] = {
+            "approved_by": "test-human-reviewer",
+            "method": "manual_visual_review",
+            "approved_at": "2026-12-28T00:00:00+00:00",
+            "pack_fingerprint": PublicationGateService.reference_pack_fingerprint(payload),
+        }
+        manifest.write_text(json.dumps(payload), encoding="utf-8")
     style_path = tmp_path / "visual_style_bible.json"
     style_path.write_text("{}", encoding="utf-8")
     plan_path = tmp_path / "visual_story_plan.json"
