@@ -49,6 +49,7 @@ jobs:
       TALEFORGE_KAGGLE_DEMO: ${{ github.event.inputs.demo || 'false' }}
       TALEFORGE_EXCLUDE_NICHES: ${{ github.event.inputs.exclude_niche || 'moving_house' }}
       TALEFORGE_SCENE_PROBE: ${{ github.event.inputs.scene_probe || 'false' }}
+      REFERENCE_FINGERPRINT: ${{ inputs.reference_fingerprint || '' }}
       PYTHONUNBUFFERED: "1"
 
     steps:
@@ -75,7 +76,7 @@ jobs:
             exit 1
           fi
           if [ "${TALEFORGE_KAGGLE_DEMO:-false}" != "true" ] && [ "${TALEFORGE_SCENE_PROBE:-false}" != "true" ]; then
-            fingerprint="${{ inputs.reference_fingerprint }}"
+            fingerprint="$REFERENCE_FINGERPRINT"
             [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::A human-approved 64-character reference_fingerprint is required for full production"; exit 1; }
           fi
 
@@ -88,8 +89,8 @@ jobs:
                 --download-dir "$RUNNER_TEMP/taleforge-kaggle-output"
                 --hf-repo "$HF_REPO_ID"
                 --hf-diagnostics-repo "$HF_REFERENCES_REPO")
-          if [ -n "${{ inputs.reference_fingerprint }}" ]; then
-            args+=(--reference-fingerprint "${{ inputs.reference_fingerprint }}")
+          if [ -n "$REFERENCE_FINGERPRINT" ]; then
+            args+=(--reference-fingerprint "$REFERENCE_FINGERPRINT")
           fi
           if [ "${TALEFORGE_SCENE_PROBE:-false}" = "true" ]; then
             args+=(--scene-probe)
