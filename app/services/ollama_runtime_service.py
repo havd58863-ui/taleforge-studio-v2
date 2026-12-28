@@ -11,7 +11,6 @@ HTTP calls use the Requests dependency already included in the core requirements
 from __future__ import annotations
 
 import gc
-import json
 import os
 import shutil
 import subprocess

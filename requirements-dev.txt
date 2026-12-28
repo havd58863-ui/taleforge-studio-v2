@@ -9,6 +9,7 @@ pytest-cov>=6,<7
 hypothesis>=6.112,<7
 coverage>=7.6,<8
 mypy>=1.13,<2
+types-requests>=2.32,<3
 bandit>=1.8,<2
 pip-audit>=2.7,<3
 fonttools>=4.55,<5

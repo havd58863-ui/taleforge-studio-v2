@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from hf_revision import resolve_hf_revision
+
 DEFAULT_PATH = Path(
     os.getenv("TALEFORGE_WRITER_FEEDBACK_PATH", "data/writer_feedback.jsonl")
 )

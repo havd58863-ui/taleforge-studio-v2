@@ -11,7 +11,7 @@ import logging
 import os
 from urllib.parse import urlsplit
 
-import requests
+import requests  # type: ignore[import-untyped]
 from typing import Any, Callable, Dict, Iterable, List, Tuple
 
 LOGGER = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ class PrefectOrchestrationService:
         # server, so that mode remains available.
         api_url = os.getenv("PREFECT_API_URL", "").strip().rstrip("/")
         if api_url:
-            return cls._prefect_api_reachable(api_url)
+            return PrefectOrchestrationService._prefect_api_reachable(api_url)
         return True
 
     @staticmethod

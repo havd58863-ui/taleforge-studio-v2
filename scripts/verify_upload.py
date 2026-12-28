@@ -12,7 +12,6 @@ are git-ignored by design, so they are reported separately instead of counting a
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import subprocess
