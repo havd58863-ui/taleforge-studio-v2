@@ -806,6 +806,13 @@ def test_manual_reference_approval_requires_both_human_visual_confirmations(tmp_
     reference = tmp_path / "reference_sheet.png"
     _sharp_image(reference, size=(2048, 2048))
     manifest_path, _ = _write_manifests(tmp_path, reference, approved=False)
+    pending_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    pending_manifest["approval"] = {
+        "status": "pending_human_review",
+        "automated_checks_passed": True,
+        "checks": {"all_characters": True, "close_medium_full": True, "sheet": True},
+    }
+    manifest_path.write_text(json.dumps(pending_manifest), encoding="utf-8")
     probe_path = tmp_path / "scene_probe_report.json"
     probe_path.write_text(json.dumps({
         "status": "PASS",
