@@ -786,3 +786,113 @@ def test_reference_approval_requires_a_human_attestation_for_the_exact_assets(tm
     changed = Path(manifest["characters"][0]["images"]["close"][0]["path"])
     _rewrite_png_metadata(changed)
     assert PublicationGateService.reference_approval(manifest)["passed"] is False
+
+
+
+def _load_reference_approval_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "approve_reference_pack",
+        Path(__file__).resolve().parent.parent / "scripts" / "approve_reference_pack.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_manual_reference_approval_requires_both_human_visual_confirmations(tmp_path):
+    module = _load_reference_approval_module()
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference, approved=False)
+    probe_path = tmp_path / "scene_probe_report.json"
+    probe_path.write_text(json.dumps({
+        "status": "PASS",
+        "failures": 0,
+        "pages": [1, 2, 8],
+        "reviews": [{"page": page, "passed": True, "image": f"art/page_{page:03d}.png"}
+                    for page in (1, 2, 8)],
+    }), encoding="utf-8")
+
+    try:
+        module.approve_reference_pack(
+            manifest_path,
+            probe_path,
+            reviewer="owner",
+            confirm_references=False,
+            confirm_scenes=True,
+        )
+    except ValueError as exc:
+        assert "confirm" in str(exc).lower()
+    else:
+        raise AssertionError("reference approval must require explicit human confirmations")
+
+
+def test_manual_reference_approval_binds_fingerprint_to_exact_assets(tmp_path):
+    module = _load_reference_approval_module()
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference, approved=False)
+    art = tmp_path / "art"
+    art.mkdir()
+    reviews = []
+    for page in (1, 2, 8):
+        image = art / f"page_{page:03d}.png"
+        _sharp_image(image, size=(512, 512), seed=page)
+        reviews.append({"page": page, "passed": True, "image": str(image)})
+    probe_path = tmp_path / "scene_probe_report.json"
+    probe_path.write_text(json.dumps({
+        "status": "PASS",
+        "failures": 0,
+        "pages": [1, 2, 8],
+        "reviews": reviews,
+    }), encoding="utf-8")
+
+    manifest = module.approve_reference_pack(
+        manifest_path,
+        probe_path,
+        reviewer="owner-account",
+        confirm_references=True,
+        confirm_scenes=True,
+    )
+
+    assert manifest["approved"] is True
+    assert manifest["approval"]["method"] == "manual_visual_review"
+    assert manifest["approval"]["approved_by"] == "owner-account"
+    assert manifest["approval"]["pack_fingerprint"]
+    assert PublicationGateService.reference_approval(manifest)["passed"] is True
+
+    changed = Path(manifest["characters"][0]["images"]["close"][0]["path"])
+    _rewrite_png_metadata(changed)
+    assert PublicationGateService.reference_approval(manifest)["passed"] is False
+
+
+def test_manual_reference_approval_rejects_a_failed_or_incomplete_scene_probe(tmp_path):
+    module = _load_reference_approval_module()
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference, approved=False)
+    probe_path = tmp_path / "scene_probe_report.json"
+    probe_path.write_text(json.dumps({
+        "status": "FAIL",
+        "failures": 1,
+        "pages": [1, 2, 8],
+        "reviews": [
+            {"page": 1, "passed": True, "image": "art/page_001.png"},
+            {"page": 2, "passed": False, "image": "art/page_002.png"},
+        ],
+    }), encoding="utf-8")
+
+    try:
+        module.approve_reference_pack(
+            manifest_path,
+            probe_path,
+            reviewer="owner-account",
+            confirm_references=True,
+            confirm_scenes=True,
+        )
+    except ValueError as exc:
+        assert "scene" in str(exc).lower()
+    else:
+        raise AssertionError("failed or incomplete scene probes must block approval")
