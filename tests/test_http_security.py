@@ -290,7 +290,7 @@ def test_image_engine_pins_all_remote_lora_sources_to_immutable_revisions():
     ):
         assert revision_key in source
     assert "_lora_load_kwargs(lora, revision_key)" in source
-    assert '_lora_load_kwargs(self.turbo_lora, "HF_TURBO_LORA_REVISION"' in source
+    assert '_lora_load_kwargs(\n                self.turbo_lora,\n                "HF_TURBO_LORA_REVISION",' in source
 
 
 
