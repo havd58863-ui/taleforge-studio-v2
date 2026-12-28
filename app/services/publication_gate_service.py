@@ -155,7 +155,7 @@ class PublicationGateService:
         if not manifest.get("approved"):
             reason = "reference pack is not approved"
         elif not complete:
-            reason = "every character needs passing close, medium and full views"
+            reason = "each character needs three distinct passing images per view and at least ten distinct images overall"
         elif not sheet_ok:
             reason = "the approved reference sheet is missing or failed its print gate"
         return {
@@ -278,7 +278,7 @@ class PublicationGateService:
             return resolve_art_file(value) is not None
 
         checks["story_page_coverage"] = bool(
-            isinstance(expected_story_pages, int)
+            type(expected_story_pages) is int
             and expected_story_pages > 0
             and generated_story_pages == expected_story_pages
             and len(story_images) == expected_story_pages
