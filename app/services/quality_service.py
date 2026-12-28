@@ -195,15 +195,25 @@ class QualityService:
         reference_required: bool = False,
         min_reference_similarity: float = 0.55,
         vision_similarity: Optional[Callable[[str, str], float]] = None,
+        allowed_root: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Measure a real illustration and return an explicit pass/fail gate.
 
-        No score is invented. Resolution, aspect, sharpness, contrast, brightness,
-        clipping and duplicates are measured from pixels. Character consistency is
-        the measured similarity to the reference sheet (or an optional vision judge).
+        When an API supplies a storage root, the canonical image path is checked
+        against that root here as well as at the HTTP boundary. This keeps the
+        file-opening service safe even if a future caller forgets route validation.
         """
-        if not Path(image_path).exists():
-            raise FileNotFoundError(image_path)
+        try:
+            resolved_image = Path(image_path).resolve(strict=True)
+            if allowed_root is not None:
+                resolved_root = Path(allowed_root).resolve(strict=True)
+                if not resolved_root.is_dir() or not resolved_image.is_relative_to(resolved_root):
+                    raise ValueError("image path is outside the allowed storage root")
+            if not resolved_image.is_file():
+                raise FileNotFoundError(str(resolved_image))
+        except (OSError, RuntimeError) as exc:
+            raise FileNotFoundError(image_path) from exc
+        image_path = str(resolved_image)
 
         metrics = QualityService.analyze_image(image_path, page_mm)
         hashes = QualityService._hashes(image_path)
