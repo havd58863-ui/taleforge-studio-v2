@@ -379,6 +379,10 @@ def _prepare_approved_reference_dataset(
     if source_art.is_dir():
         shutil.copytree(source_art, dataset_folder / "scene_art")
     (dataset_folder / "REFERENCE_FINGERPRINT").write_text(fingerprint + "\\n", encoding="utf-8")
+    (dataset_folder / "CODE_VERSION").write_text(
+        f"reference-pack:{fingerprint}\\n",
+        encoding="utf-8",
+    )
     (dataset_folder / "dataset-metadata.json").write_text(
         json.dumps({
             "title": f"TaleForge approved references {fingerprint[:12]}",
