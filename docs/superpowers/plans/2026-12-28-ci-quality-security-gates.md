@@ -66,3 +66,13 @@ The latest main CI run is `52176999606` (commit `d9e70a8`); CodeQL run `52176999
 
 ## Completion evidence
 Each task is complete only when its focused tests and relevant full verification pass on the feature branch. CI/CodeQL status must be inspected for the exact proposed commit; unrun checks are reported as blocked, not passed.
+
+
+## Code-review follow-up — immutable LoRA and current-art evidence
+
+The first full diff review found additional cases not covered by the original repair tasks. Track these as required review fixes rather than weakening any production gate:
+
+- Pin remote style, character, and turbo LoRA downloads to configured/resolved immutable Hugging Face commit SHAs. Preserve local LoRA paths without a Hub lookup; strict production must fail closed if a remote revision cannot be resolved.
+- Re-check the reference manifest at the publication boundary: every view needs at least three distinct passing image files, and each character needs at least ten distinct passing image contents overall. A manifest's `passed` flag alone is not sufficient.
+- Bind every passing visual-review record to the exact current image path and its SHA-256 digest. The publication gate must reject a report when the image path differs or when the image content changes after review.
+- Preserve intentional double-page-spread reuse: the same approved spread image may represent both pages of a declared spread. Do not apply a blanket unique-image-per-page rule.
