@@ -32,6 +32,7 @@ jobs:
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'auto' }}
+      SOURCE_PATH: ${{ inputs.source_path }}
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Checkout
@@ -60,7 +61,7 @@ jobs:
       - name: Bind human approval to exact references and scene images
         run: |
           python scripts/approve_reference_pack.py \
-            --source-path "${{ inputs.source_path }}" \
+            --source-path "$SOURCE_PATH" \
             --repo "$HF_REFERENCES_REPO" \
             --reviewer "$GITHUB_ACTOR" \
             --confirm-references \
