@@ -122,11 +122,12 @@ def test_gate_blocks_when_reference_sheet_is_missing(tmp_path):
 def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
     manifest = tmp_path / "reference_manifest.json"
     character_images = {}
-    for view in ("close", "medium", "full"):
+    for view_index, view in enumerate(("close", "medium", "full")):
         entries = []
-        for index in range(3):
+        image_count = 4 if view == "close" else 3
+        for index in range(image_count):
             image = tmp_path / f"{view}_{index}.png"
-            _sharp_image(image, size=(512, 512), seed=index)
+            _sharp_image(image, size=(512, 512), seed=view_index * 10 + index)
             entries.append({"path": str(image), "passed": True})
         character_images[view] = entries
     manifest.write_text(
@@ -189,8 +190,13 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
             "expected_story_pages": expected_pages,
             "reviewed": expected_pages,
             "pages": [
-                {"page": index, "passed": True}
-                for index in range(1, expected_pages + 1)
+                {
+                    "page": index,
+                    "passed": True,
+                    "image": image_path,
+                    "image_sha256": hashlib.sha256(Path(image_path).read_bytes()).hexdigest(),
+                }
+                for index, image_path in enumerate(story_paths, start=1)
             ],
         }),
         encoding="utf-8",
@@ -300,7 +306,12 @@ def test_strict_production_requires_a_passing_visual_review(tmp_path, monkeypatc
     review.write_text(json.dumps({
         "passed": True,
         "failures": [],
-        "pages": [{"page": 1, "passed": True}],
+        "pages": [{
+            "page": 1,
+            "passed": True,
+            "image": str((art / "page_001.png").resolve()),
+            "image_sha256": hashlib.sha256((art / "page_001.png").read_bytes()).hexdigest(),
+        }],
         "expected_story_pages": 1,
         "reviewed": 1,
     }), encoding="utf-8")
