@@ -345,25 +345,22 @@ def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
             name = member.filename
             if not name or "\\x00" in name or "\\\\" in name:
                 raise ValueError("archive contains an invalid member path")
-            posix = PurePosixPath(name)
-            windows = PureWindowsPath(name)
-            parts = name.split("/")
+            normalized = name[:-1] if member.is_dir() and name.endswith("/") else name
+            posix = PurePosixPath(normalized)
+            windows = PureWindowsPath(normalized)
+            parts = normalized.split("/")
             if (
                 posix.is_absolute()
                 or windows.is_absolute()
                 or windows.drive
-                or any(part in {"", ".", ".."} for part in parts if part != "" and member.is_dir() and part == "")
-                or any(part in {".", ".."} for part in parts)
-                or name.startswith("/")
+                or any(part in {"", ".", ".."} for part in parts)
+                or normalized.startswith("/")
             ):
                 raise ValueError("archive contains an unsafe member path")
             mode = (member.external_attr >> 16) & 0xFFFF
             if stat.S_ISLNK(mode) or (mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode))):
                 raise ValueError("archive contains a link or special file")
-            relative_parts = [part for part in parts if part]
-            if not relative_parts:
-                raise ValueError("archive contains an empty member path")
-            target = root.joinpath(*relative_parts)
+            target = root.joinpath(*parts)
             resolved_parent = target.parent.resolve()
             try:
                 resolved_parent.relative_to(root)
