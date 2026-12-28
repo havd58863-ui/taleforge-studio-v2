@@ -7,6 +7,7 @@ publication-ready.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -108,18 +109,34 @@ class PublicationGateService:
         complete = bool(characters)
         for character in characters:
             images = character.get("images") or {}
+            character_paths: set[str] = set()
+            character_hashes: set[str] = set()
             for view in ("close", "medium", "full"):
-                entries = images.get(view) or []
-                passing_files = [
-                    entry for entry in entries
-                    if isinstance(entry, dict)
-                    and entry.get("passed") is True
-                    and entry.get("path")
-                    and Path(str(entry["path"])).is_file()
-                ]
-                if len(passing_files) < 3:
+                view_paths: set[str] = set()
+                view_hashes: set[str] = set()
+                for entry in images.get(view) or []:
+                    if not isinstance(entry, dict) or entry.get("passed") is not True:
+                        continue
+                    path_value = str(entry.get("path") or "").strip()
+                    if not path_value:
+                        continue
+                    candidate = Path(path_value)
+                    try:
+                        if not candidate.is_file():
+                            continue
+                        resolved = candidate.resolve()
+                        content_hash = QualityService._hashes(str(resolved))["content_hash"]
+                    except OSError:
+                        continue
+                    view_paths.add(str(resolved))
+                    view_hashes.add(content_hash)
+                if len(view_paths) < 3 or len(view_hashes) < 3:
                     complete = False
                     break
+                character_paths.update(view_paths)
+                character_hashes.update(view_hashes)
+            if len(character_paths) < 10 or len(character_hashes) < 10:
+                complete = False
             if character.get("passed") is not True:
                 complete = False
             if not complete:
@@ -245,13 +262,20 @@ class PublicationGateService:
         generated_story_pages = (art_manifest_data or {}).get("generated_story_pages")
         story_images = (art_manifest_data or {}).get("story_images") or []
 
-        def art_file_exists(value: Any) -> bool:
+        def resolve_art_file(value: Any) -> Optional[Path]:
             if not value:
-                return False
+                return None
             candidate = Path(str(value))
             if candidate.is_file():
-                return True
-            return bool(art_dir and (Path(art_dir) / candidate).is_file())
+                return candidate.resolve()
+            if art_dir:
+                rooted = Path(art_dir) / candidate
+                if rooted.is_file():
+                    return rooted.resolve()
+            return None
+
+        def art_file_exists(value: Any) -> bool:
+            return resolve_art_file(value) is not None
 
         checks["story_page_coverage"] = bool(
             isinstance(expected_story_pages, int)
@@ -441,17 +465,36 @@ class PublicationGateService:
                 if type(expected_story_pages) is int and expected_story_pages > 0
                 else set()
             )
+            def review_matches_current_art(item: Any) -> bool:
+                if not isinstance(item, dict) or type(item.get("page")) is not int:
+                    return False
+                page_number = item["page"]
+                if page_number < 1 or page_number > len(story_images):
+                    return False
+                expected_image = resolve_art_file(story_images[page_number - 1])
+                reviewed_image = resolve_art_file(item.get("image"))
+                if expected_image is None or reviewed_image != expected_image:
+                    return False
+                try:
+                    current_digest = hashlib.sha256(expected_image.read_bytes()).hexdigest()
+                except OSError:
+                    return False
+                return item.get("image_sha256") == current_digest
+
             checks["visual_review"] = bool(
                 visual_data.get("passed") is True
                 and review_pages is not None
                 and type(expected_story_pages) is int
                 and expected_story_pages > 0
                 and expected_story_pages == len(review_pages)
+                and len(story_images) == expected_story_pages
                 and len(page_numbers) == len(review_pages)
                 and all(type(page_number) is int for page_number in page_numbers)
                 and set(page_numbers) == expected_page_numbers
                 and all(
-                    isinstance(item, dict) and item.get("passed") is True
+                    isinstance(item, dict)
+                    and item.get("passed") is True
+                    and review_matches_current_art(item)
                     for item in review_pages
                 )
             )
