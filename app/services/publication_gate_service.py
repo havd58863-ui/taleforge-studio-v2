@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -94,6 +95,63 @@ class PublicationGateService:
             return json.loads(candidate.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
+
+    @staticmethod
+    def reference_pack_fingerprint(manifest: Dict[str, Any]) -> str:
+        """Fingerprint the exact reference assets and character descriptors being approved."""
+        assets: List[Dict[str, str]] = []
+        characters = []
+        for character in manifest.get("characters") or []:
+            descriptor = {
+                key: value
+                for key, value in character.items()
+                if key not in {"images", "passed"}
+            }
+            characters.append(descriptor)
+            images = character.get("images") or {}
+            for view in ("close", "medium", "full"):
+                for entry in images.get(view) or []:
+                    if not isinstance(entry, dict) or not entry.get("path"):
+                        continue
+                    path = Path(str(entry["path"])).resolve(strict=True)
+                    if not path.is_file():
+                        raise ValueError("reference asset is not a file")
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                    quality = entry.get("quality") or {}
+                    recorded = str((quality.get("metrics") or {}).get("image_sha256") or "")
+                    if recorded and recorded != digest:
+                        raise ValueError("reference asset changed after quality review")
+                    assets.append({
+                        "character": str(character.get("slug") or character.get("name") or ""),
+                        "view": view,
+                        "filename": path.name,
+                        "sha256": digest,
+                    })
+
+        sheet = manifest.get("sheet") or {}
+        sheet_path_value = str(sheet.get("path") or "").strip()
+        if sheet_path_value:
+            sheet_path = Path(sheet_path_value).resolve(strict=True)
+            if not sheet_path.is_file():
+                raise ValueError("reference sheet is not a file")
+            sheet_digest = hashlib.sha256(sheet_path.read_bytes()).hexdigest()
+            sheet_metrics = ((sheet.get("quality") or {}).get("metrics") or {})
+            recorded_sheet_digest = str(sheet_metrics.get("image_sha256") or "")
+            if recorded_sheet_digest and recorded_sheet_digest != sheet_digest:
+                raise ValueError("reference sheet changed after quality review")
+            assets.append({"character": "", "view": "sheet", "filename": sheet_path.name, "sha256": sheet_digest})
+
+        if not assets:
+            raise ValueError("reference pack contains no fingerprintable assets")
+        canonical = json.dumps(
+            {"characters": characters, "assets": sorted(assets, key=lambda item: (
+                item["character"], item["view"], item["filename"], item["sha256"]
+            ))},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def reference_approval(manifest: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -182,10 +240,37 @@ class PublicationGateService:
             and sheet_recorded_sha256
             and sheet_current_sha256 == sheet_recorded_sha256
         )
-        passed = bool(manifest.get("approved")) and complete and sheet_ok
+        approval = manifest.get("approval") or {}
+        approved_by = str(approval.get("approved_by") or "").strip()
+        method = str(approval.get("method") or "").strip()
+        approved_at = str(approval.get("approved_at") or "").strip()
+        recorded_fingerprint = str(approval.get("pack_fingerprint") or "").strip()
+        current_fingerprint = ""
+        try:
+            current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+        except (OSError, RuntimeError, ValueError):
+            current_fingerprint = ""
+        timestamp_ok = False
+        try:
+            parsed_timestamp = datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
+            timestamp_ok = parsed_timestamp.tzinfo is not None
+        except ValueError:
+            timestamp_ok = False
+        human_approval_ok = bool(
+            manifest.get("approved") is True
+            and approved_by
+            and approved_by.lower() not in {"automated-quality-gate", "system", "bot"}
+            and method == "manual_visual_review"
+            and timestamp_ok
+            and recorded_fingerprint
+            and recorded_fingerprint == current_fingerprint
+        )
+        passed = human_approval_ok and complete and sheet_ok
         reason = ""
         if not manifest.get("approved"):
             reason = "reference pack is not approved"
+        elif not human_approval_ok:
+            reason = "human visual approval with a matching reference-pack fingerprint is required"
         elif not complete:
             reason = (
                 "each character needs three distinct passing images per view "
