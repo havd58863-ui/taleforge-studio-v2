@@ -279,7 +279,7 @@ def test_rejected_manuscript_is_recorded_in_production_lessons(tmp_path, monkeyp
     assert payload["entries"][0]["craft_score"] == 73.0
 
 
-def test_reference_pack_status_stops_on_unapproved_manifest(tmp_path):
+def test_reference_pack_status_rejects_legacy_approved_flag_without_human_attestation(tmp_path):
     spec = importlib.util.spec_from_file_location(
         "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
     )
@@ -289,33 +289,48 @@ def test_reference_pack_status_stops_on_unapproved_manifest(tmp_path):
     out = tmp_path / "out"
     (out / "references").mkdir(parents=True)
     manifest = {
-        "approved": False,
-        "approval": {"all_characters": False, "close_medium_full": True, "sheet": False},
+        "approved": True,
+        "approval": {
+            "all_characters": True,
+            "close_medium_full": True,
+            "sheet": True,
+            "approved_by": "automated-quality-gate",
+            "method": "automated-quality-gate",
+        },
+        "characters": [],
+        "sheet": {},
     }
     (out / "references" / "reference_manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
+
     approved, reason = module._reference_pack_status(out)
     assert approved is False
-    assert "all_characters" in reason
-    assert "sheet" in reason
-
-    manifest["approved"] = True
-    (out / "references" / "reference_manifest.json").write_text(
-        json.dumps(manifest), encoding="utf-8"
-    )
-    approved, reason = module._reference_pack_status(out)
-    assert approved is True
+    assert "human" in reason.lower()
 
 
-def test_publication_ready_requires_explicit_true(tmp_path):
+def test_publication_ready_requires_both_exact_release_and_job_reports(tmp_path):
     report = tmp_path / "output" / "full-auto" / "release_report.json"
     report.parent.mkdir(parents=True)
-    report.write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
-    (tmp_path / "job_report.json").write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
+    job = tmp_path / "job_report.json"
+    report.write_text(
+        json.dumps({"status": "FAIL", "publication_ready": False}),
+        encoding="utf-8",
+    )
+    job.write_text(
+        json.dumps({"status": "failed", "run_type": "publication", "publication_ready": False}),
+        encoding="utf-8",
+    )
     assert runner._publication_ready(tmp_path) is False
 
-    report.write_text(json.dumps({"publication_ready": True}), encoding="utf-8")
+    report.write_text(
+        json.dumps({"status": "PASS", "publication_ready": True}),
+        encoding="utf-8",
+    )
+    job.write_text(
+        json.dumps({"status": "complete", "run_type": "publication", "publication_ready": True}),
+        encoding="utf-8",
+    )
     assert runner._publication_ready(tmp_path) is True
 
 
