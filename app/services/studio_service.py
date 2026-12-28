@@ -37,6 +37,7 @@ from app.services.story_director_service import Beat, StoryBrief, StoryDirectorS
 from app.services.story_ingest_service import StoryIngestError, StoryIngestService
 from app.services.story_writer_service import StoryWriterService
 from app.services.visual_style_bible_service import VisualStyleBibleService
+from app.services.visual_review_service import VisualReviewService
 from app.services import language_policy
 
 PROJECT_FILE = "project.json"
@@ -1369,15 +1370,39 @@ class StudioService:
             1 for item in prompts.get("items") or []
             if item.get("image") is None and not item.get("skipped") and item.get("spec")
         )
+        story_pages = list(book.get("pages") or [])
+        page_images = VisualReviewService._manifest_images(
+            art_dir, str(prompts_path) if prompts_path.is_file() else None
+        )
+        expected_story_pages = len(story_pages)
+        generated_story_pages = sum(
+            1
+            for index, page in enumerate(story_pages, start=1)
+            if int(page.get("page", index) or index) in page_images
+            and (art_dir / page_images[int(page.get("page", index) or index)]).is_file()
+        )
         missing_art = max(
             len(prompts.get("failed_pages") or []) + len(prompts.get("failed_covers") or []),
             missing_items,
+            expected_story_pages - generated_story_pages,
         )
+        covers = prompts.get("covers") or {}
+
+        def cover_exists(side: str) -> bool:
+            entry = covers.get(side) or {}
+            image = entry.get("image") if isinstance(entry, dict) else entry
+            image_path = image.get("path") if isinstance(image, dict) else image
+            return bool(image_path and Path(str(image_path)).is_file())
+
+        covers_complete = all(cover_exists(side) for side in ("front", "back"))
         payload = {
             "reference_sheet": (reference_data.get("sheet") or {}).get("path"),
             "reference_manifest": str(reference_manifest),
-            "covers": prompts.get("covers") or {},
+            "covers": covers,
+            "covers_complete": covers_complete,
             "images": [str(path) for path in image_files],
+            "expected_story_pages": expected_story_pages,
+            "generated_story_pages": generated_story_pages,
             "missing": missing_art,
             "provider": provider,
             "placeholder": not bool(provider.get("available")),

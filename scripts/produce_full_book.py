@@ -202,6 +202,7 @@ def _art_manifest(
     placeholder: bool = False,
     reference_manifest: Optional[str] = None,
     scene_alignment: Optional[Dict[str, Any]] = None,
+    story_page_mask: Optional[List[bool]] = None,
 ) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     style_path = folder / "visual_style_bible.json"
@@ -236,12 +237,33 @@ def _art_manifest(
             )
         ],
     }
+    required_story_pages = (
+        list(story_page_mask)
+        if story_page_mask is not None
+        else [True] * len(images)
+    )
+    if len(required_story_pages) != len(images):
+        raise ValueError("story page mask must align with the physical book page list")
+    expected_story_pages = sum(1 for required in required_story_pages if required)
+    generated_story_pages = sum(
+        1
+        for required, image_path in zip(required_story_pages, images)
+        if required and image_path and Path(image_path).is_file()
+    )
+    missing_story_pages = expected_story_pages - generated_story_pages
+    covers_complete = all(
+        covers.get(side) and Path(str(covers[side])).is_file()
+        for side in ("front", "back")
+    )
     payload = {
         "reference_sheet": reference,
         "reference_manifest": reference_manifest,
         "covers": covers,
+        "covers_complete": covers_complete,
         "images": [str(path) if path else None for path in images],
-        "missing": sum(1 for path in images if not path),
+        "expected_story_pages": expected_story_pages,
+        "generated_story_pages": generated_story_pages,
+        "missing": missing_story_pages,
         "provider": provider or {},
         "placeholder": bool(placeholder),
         "scene_alignment": scene_alignment or {},
@@ -339,6 +361,7 @@ def _placeholder_art(
         images,
         provider={"provider": "placeholder", "available": False},
         placeholder=True,
+        story_page_mask=[page.kind == "story" for page in structure.pages],
     )
     return images, str(reference), covers
 
@@ -388,6 +411,7 @@ def _provider_art(
         placeholder=False,
         reference_manifest=str(reference_manifest) if reference_manifest else None,
         scene_alignment=prompts.get("scene_alignment") or {},
+        story_page_mask=[page.kind == "story" for page in structure.pages],
     )
     return images, reference, covers
 
@@ -582,7 +606,10 @@ def _run_main(report: Dict[str, Any]) -> int:
     art_started = time.perf_counter()
     if args.no_art:
         images = [None] * len(structure.pages)
-        _art_manifest(art_dir, None, covers, images)
+        _art_manifest(
+            art_dir, None, covers, images,
+            story_page_mask=[page.kind == "story" for page in structure.pages],
+        )
     elif args.art_dir:
         images = _scene_images(structure, art_dir)
         reference = _first_existing(art_dir, ["reference_sheet.png", "reference-sheet.png"])
@@ -598,6 +625,7 @@ def _run_main(report: Dict[str, Any]) -> int:
             provider={"provider": "external", "available": True},
             placeholder=False,
             reference_manifest=str(reference_manifest) if reference_manifest else None,
+            story_page_mask=[page.kind == "story" for page in structure.pages],
         )
     elif args.demo:
         images, reference, covers = _placeholder_art(

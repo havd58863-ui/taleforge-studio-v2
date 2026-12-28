@@ -130,3 +130,26 @@ def test_visual_review_treats_string_false_as_a_failure(tmp_path):
     report = service.review_book(book, tmp_path)
     assert report["passed"] is False
     assert len(report["failures"]) == 1
+
+
+def test_visual_review_never_passes_an_empty_book(tmp_path):
+    review = VisualReviewService(llm=FakeVisionLLM()).review_book({"pages": []}, tmp_path)
+    assert review["passed"] is False
+    assert review["expected_story_pages"] == 0
+    assert review["reviewed"] == 0
+
+
+def test_visual_review_requires_every_story_page_to_be_present(tmp_path):
+    image = tmp_path / "page_001.png"
+    Image.new("RGB", (64, 64), "white").save(image)
+    book = {
+        "pages": [
+            {"page": 1, "text": "A story page.", "scene": "a meadow"},
+            {"page": 2, "text": "Another story page.", "scene": "a river"},
+        ]
+    }
+    report = VisualReviewService(llm=FakeVisionLLM()).review_book(book, tmp_path)
+    assert report["passed"] is False
+    assert report["expected_story_pages"] == 2
+    assert report["reviewed"] == 1
+    assert len(report["failures"]) == 1

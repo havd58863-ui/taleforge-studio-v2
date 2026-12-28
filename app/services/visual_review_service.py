@@ -254,12 +254,21 @@ class VisualReviewService:
                     }
                 )
         failures = [review for review in reviews if review.get("passed") is False]
+        expected_story_pages = sum(1 for page in pages if page.get("scene"))
+        reviewed_pages = len([
+            review for review in reviews if review.get("passed") is True
+        ])
+        complete_review = bool(expected_story_pages) and (
+            len(reviews) == expected_story_pages
+            and reviewed_pages == expected_story_pages
+        )
         payload = {
             "schema": "taleforge.visual_review.v1",
             "pages": reviews,
-            "passed": not failures and all(review.get("passed") is not None for review in reviews),
+            "passed": complete_review and not failures,
             "failures": failures,
-            "reviewed": len([review for review in reviews if review.get("passed") is not None]),
+            "expected_story_pages": expected_story_pages,
+            "reviewed": reviewed_pages,
             "token_budget": self.max_visual_tokens,
         }
         if out_path:

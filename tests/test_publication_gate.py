@@ -120,35 +120,63 @@ def test_gate_blocks_when_reference_sheet_is_missing(tmp_path):
 
 def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
     manifest = tmp_path / "reference_manifest.json"
+    character_images = {}
+    for view in ("close", "medium", "full"):
+        entries = []
+        for index in range(3):
+            image = tmp_path / f"{view}_{index}.png"
+            _sharp_image(image, size=(512, 512), seed=index)
+            entries.append({"path": str(image), "passed": True})
+        character_images[view] = entries
     manifest.write_text(
         json.dumps(
             {
                 "approved": approved,
                 "characters": [
-                    {
-                        "name": "Luna",
-                        "passed": True,
-                        "images": {
-                            "close": [{"passed": True}],
-                            "medium": [{"passed": True}],
-                            "full": [{"passed": True}],
-                        },
-                    }
+                    {"name": "Luna", "passed": True, "images": character_images}
                 ],
                 "sheet": {"path": str(reference), "quality": {"passed": True}},
             }
         ),
         encoding="utf-8",
     )
+    style_path = tmp_path / "visual_style_bible.json"
+    style_path.write_text("{}", encoding="utf-8")
+    plan_path = tmp_path / "visual_story_plan.json"
+    plan_path.write_text("{}", encoding="utf-8")
+    art_dir = tmp_path / "art"
+    expected_pages = len(list(art_dir.glob("page_*.png")))
     art_manifest = tmp_path / "art_manifest.json"
     art_manifest.write_text(
         json.dumps(
             {
                 "placeholder": placeholder,
                 "missing": 0,
+                "expected_story_pages": expected_pages,
+                "generated_story_pages": expected_pages,
+                "covers_complete": True,
+                "scene_alignment": {"passed": True},
+                "visual_style_bible": {"path": str(style_path), "passed": True},
+                "shot_plan": {
+                    "path": str(plan_path), "passed": True, "portrait_risks": []
+                },
                 "provider": {"provider": "diffusers", "available": not placeholder},
             }
         ),
+        encoding="utf-8",
+    )
+    review = tmp_path / "visual_review.json"
+    review.write_text(
+        json.dumps({
+            "passed": True,
+            "failures": [],
+            "expected_story_pages": expected_pages,
+            "reviewed": expected_pages,
+            "pages": [
+                {"page": index, "passed": True}
+                for index in range(1, expected_pages + 1)
+            ],
+        }),
         encoding="utf-8",
     )
     return manifest, art_manifest
@@ -157,18 +185,20 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
 def test_gate_passes_only_when_every_check_is_green(tmp_path, monkeypatch):
     art = tmp_path / "art"
     art.mkdir()
-    for name in ("page_001.png", "page_002.png", "cover_front.png"):
+    for name in ("page_001.png", "page_002.png", "cover_front.png", "cover_back.png"):
         _sharp_image(art / name)
     reference = art / "reference_sheet.png"
     _sharp_image(reference, size=(2048, 2048))
     manifest, art_manifest = _write_manifests(tmp_path, reference)
 
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
     monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
     gate = PublicationGateService().evaluate(
         art_dir=str(art),
         reference_sheet=str(reference),
         reference_manifest=str(manifest),
         art_manifest=str(art_manifest),
+        visual_review=str(tmp_path / "visual_review.json"),
         demo=False,
         preflight={"interior": 0, "cover": 0},
         epub_report={"passed": True},
@@ -179,6 +209,12 @@ def test_gate_passes_only_when_every_check_is_green(tmp_path, monkeypatch):
     assert gate["checks"]["reference_approval"] is True
     assert gate["checks"]["production_art"] is True
     assert gate["checks"]["scene_consistency"] is True
+    assert gate["checks"]["story_page_coverage"] is True
+    assert gate["checks"]["covers_complete"] is True
+    assert gate["checks"]["scene_alignment"] is True
+    assert gate["checks"]["visual_style_bible"] is True
+    assert gate["checks"]["shot_plan"] is True
+    assert gate["checks"]["strict_production"] is True
 
     # Production proofreading is fail-closed even if a caller tries to disable it.
     without_proofreading = PublicationGateService().evaluate(
@@ -186,6 +222,7 @@ def test_gate_passes_only_when_every_check_is_green(tmp_path, monkeypatch):
         reference_sheet=str(reference),
         reference_manifest=str(manifest),
         art_manifest=str(art_manifest),
+        visual_review=str(tmp_path / "visual_review.json"),
         demo=False,
         preflight={"interior": 0, "cover": 0},
         epub_report={"passed": True},
@@ -244,7 +281,13 @@ def test_strict_production_requires_a_passing_visual_review(tmp_path, monkeypatc
     assert missing["checks"]["visual_review"] is False
 
     review = tmp_path / "visual_review.json"
-    review.write_text(json.dumps({"passed": True, "failures": []}), encoding="utf-8")
+    review.write_text(json.dumps({
+        "passed": True,
+        "failures": [],
+        "pages": [{"page": 1, "passed": True}],
+        "expected_story_pages": 1,
+        "reviewed": 1,
+    }), encoding="utf-8")
     passing = PublicationGateService().evaluate(
         art_dir=str(art),
         reference_sheet=str(reference),
@@ -302,11 +345,13 @@ def test_strict_production_requires_a_passing_proofreading_report(tmp_path, monk
     _sharp_image(reference, size=(2048, 2048))
     manifest, art_manifest = _write_manifests(tmp_path, reference)
     monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
     base = dict(
         art_dir=str(art),
         reference_sheet=str(reference),
         reference_manifest=str(manifest),
         art_manifest=str(art_manifest),
+        visual_review=str(tmp_path / "visual_review.json"),
         demo=False,
         preflight={"interior": 0, "cover": 0},
         epub_report={"passed": True},
@@ -323,3 +368,96 @@ def test_strict_production_requires_a_passing_proofreading_report(tmp_path, monk
     )
     assert passed["checks"]["proofreading"] is True
     assert passed["publication_ready"] is True
+
+
+def test_reference_approval_rejects_passed_but_missing_view_files(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["characters"][0]["images"]["medium"][0]["path"] = ""
+    result = PublicationGateService.reference_approval(manifest)
+    assert result["passed"] is False
+
+
+def test_reference_approval_rejects_empty_sheet_path(tmp_path):
+    reference = tmp_path / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest_path, _ = _write_manifests(tmp_path, reference)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["sheet"]["path"] = ""
+    assert PublicationGateService.reference_approval(manifest)["passed"] is False
+
+
+def test_gate_rejects_partial_story_coverage_and_missing_cover(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png")
+    _sharp_image(art / "page_002.png")
+    _sharp_image(art / "cover_front.png")
+    _sharp_image(art / "reference_sheet.png", size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, art / "reference_sheet.png")
+    data = json.loads(art_manifest.read_text(encoding="utf-8"))
+    data["expected_story_pages"] = 3
+    data["generated_story_pages"] = 2
+    data["covers_complete"] = False
+    art_manifest.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(art / "reference_sheet.png"),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(tmp_path / "visual_review.json"),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+    assert gate["checks"]["story_page_coverage"] is False
+    assert gate["checks"]["covers_complete"] is False
+    assert gate["checks"]["art_complete"] is False
+    assert gate["publication_ready"] is False
+
+
+def test_non_demo_publication_requires_strict_production_mode(tmp_path, monkeypatch):
+    monkeypatch.delenv("STRICT_PRODUCTION", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    gate = PublicationGateService().evaluate(
+        art_dir=None,
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+    assert gate["checks"]["strict_production"] is False
+    assert gate["publication_ready"] is False
+
+
+def test_gate_rejects_empty_visual_review_report(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png")
+    _sharp_image(art / "reference_sheet.png", size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, art / "reference_sheet.png")
+    empty_review = tmp_path / "empty_visual_review.json"
+    empty_review.write_text(
+        json.dumps({"passed": True, "failures": [], "pages": []}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(art / "reference_sheet.png"),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(empty_review),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+    assert gate["checks"]["visual_review"] is False
+    assert gate["publication_ready"] is False
