@@ -169,6 +169,8 @@ def approve_reference_pack(
         })
     if len({item["page"] for item in reviewed_scenes}) != 3:
         raise ValueError("scene probe pages must be distinct")
+    if len({item["sha256"] for item in reviewed_scenes}) != 3:
+        raise ValueError("scene probe requires three distinct passing scene images")
 
     approval = manifest.get("approval") or {}
     if approval.get("automated_checks_passed") is not True:
@@ -301,6 +303,7 @@ def main() -> int:
         parser.error("both --confirm-references and --confirm-scenes are required")
     url = _approve_and_upload(args)
     print(f"Approved private reference pack: {url}", flush=True)
+    print(f"Human-approved reference fingerprint: {fingerprint}", flush=True)
     return 0
 
 
