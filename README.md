@@ -569,6 +569,39 @@ qpdf, an ICC profile and optional EPUBCheck before installing `requirements-dev.
 * `LICENSE` = proprietary / all rights reserved; `SECURITY.md` = reporting + baseline
 * Push instructions: `docs/UPLOAD_GUIDE.md`
 
+## Private production acceptance (Kaggle + Hugging Face)
+
+A green CI run verifies the code and a demo package; it does not certify a commercial book. The first live GPU acceptance is deliberately split into a probe, a human approval, and a full production run.
+
+### GitHub Actions secrets
+
+Add these under **Settings → Secrets and variables → Actions**. Never put values in this repository, issues, workflow inputs, or chat.
+
+| Secret | Purpose |
+|---|---|
+| `KAGGLE_API_TOKEN` | Kaggle API token with permission to push kernels and create/update datasets. The runner prefers this over the legacy `KAGGLE_KEY`. |
+| `KAGGLE_USERNAME` | Recommended explicit Kaggle account name used to name private datasets. |
+| `HF_TOKEN` | Hugging Face token with write permission for private datasets. |
+| `TALEFORGE_OLLAMA_SHELF_DATASET` | Kaggle dataset ID containing the pinned Gemma/Ollama model shelf used by the GPU kernel. |
+
+Optional: `HF_REFERENCES_REPO` selects the private dataset for pending and approved reference packs; without it, the workflow uses `<HF username>/taleforge-references`. `HF_REPO_ID` selects the private dataset for successful production output; without it, the runner uses its TaleForge output dataset default.
+
+Do not substitute a read-only legacy Kaggle key for `KAGGLE_API_TOKEN`: the acceptance run must publish a private approved-reference dataset before starting the production kernel.
+
+### Required order
+
+1. Run **Kaggle Full Auto** with `scene_probe=true`, `demo=false`. This generates the character-reference views and three probe scenes, but marks the pack as pending human review. The reports and images are uploaded only to the private Hugging Face dataset.
+2. Open the private probe path printed in the workflow log. Inspect every character view (identity, clothing, proportions and style) and all three scene images (story action, framing, recurring props and style).
+3. Run **Approve TaleForge Reference Pack** with that exact `probes/<timestamp>` source path and confirm both human-review checkboxes. The workflow binds your GitHub actor, timestamp and the exact SHA-256 digests of the reference and scene images. It prints the resulting 64-character reference fingerprint.
+4. Run **Kaggle Full Auto** with `demo=false`, `scene_probe=false` and that exact `reference_fingerprint`. The runner downloads the private approved pack, checks the fingerprint again, creates a private Kaggle reference dataset, and the kernel revalidates the references and scene-probe report before using the GPU.
+5. A production run is successful only when both `release_report.json` and `job_report.json` confirm `status=PASS`, `status=complete`, and `publication_ready=true`. Failed and probe outputs remain in private Hugging Face storage. Public GitHub Actions artifacts contain only a redacted run-status summary.
+
+A machine pass is not a publishing-house quality certification. Review the manuscript, the full set of generated pages, the cover, print proofs and digital edition before approving commercial release.
+
+### Private Colab Studio
+
+The Colab bootstrap stores the Flask signing key and TaleForge database/vector paths under the persistent Drive workspace. Set `TALEFORGE_ACCESS_PIN` privately in the Colab runtime before launching production; it must contain at least eight characters. Do not add it to GitHub Secrets or commit a local `.env`. Production starts with Gunicorn (one worker, eight threads) so the in-process sequential GPU job manager is not split across worker processes.
+
 ## Roadmap
 
 Phases 1–5 and 7–10 had been closed; Phase 6 is reopened for full CI/security
