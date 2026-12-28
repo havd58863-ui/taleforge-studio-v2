@@ -1,9 +1,11 @@
 # PRODUCTION ROADMAP STATE
 
-This file is the single source of truth for the eight-phase production-hardening
-programme. A phase is only marked `DONE` after its phase test, the full pytest
-suite, and `ruff check` all pass. Later phases must not start before the previous
-phase is `DONE`.
+This file is the single source of truth for the ten-phase production-hardening
+programme. A phase is marked `DONE` only after its phase test, the full pytest
+suite, `ruff check`, and the applicable release/security gates pass on the
+candidate being evaluated. The original implementation completed Phases 1–10;
+the CI/security regression recorded after Phase 10 has reopened the Phase 6
+verification gate and blocks a new release until it passes again.
 
 ## Contract
 
@@ -23,10 +25,11 @@ phase is `DONE`.
 | 3 | Real image pipeline, character/style reference sheet, seed/reference propagation, measured quality gate with retries | `DONE` | Token/reference propagation tests, ComfyUI payload tests, low-DPI/wrong-ratio/duplicate rejection tests, strict placeholder refusal |
 | 4 | Prepress: CMYK/ICC, TIC <= 240%, PDF/X-1a, vector barcode, KDP/IngramSpark geometry, upgraded preflight | `DONE` | Prepress tests, PDF/X OutputIntent test, barcode/ISBN test |
 | 5 | EPUB 3 fixed-layout, cover/interior images with alt text, EPUBCheck, screen PDF | `DONE` | EPUB 3 FXL structure/validator tests, optional EPUBCheck when installed, RGB screen PDF test |
-| 6 | CI, dependency cleanup, `.env.example`/README updates, single-command production run | `DONE` | CI workflow runs ruff + Phase 1-6 pytest + release pack; `verify_upload.py` 100%; interior/cover preflight PASS |
+| 6 | CI, dependency cleanup, `.env.example`/README updates, single-command production run | `IN_PROGRESS` | Re-run full pytest/Ruff, mypy adapter, Medium/High Bandit, pip-audit with the documented Pillow exception, source inventory, release pack and preflight on the current candidate |
 | 7 | Commercial SDXL policy guard, ComfyUI SDXL workflow + chained Style/Character LoRA, hero LoRA dataset/training package | `DONE` | Phase 7 policy/workflow/LoRA-chain/dataset/Kohya-step tests; full pytest; ruff; `verify_upload.py` 100% |
 | 8 | Mobile-first Flask studio dashboard: Arabic/English UI, dark/light-ready design, PIN gate, project/manuscript editor, uploads, gallery, sequential jobs, PDF/EPUB/ZIP downloads, Tailscale + Colab launcher | `DONE` | Phase 8 dashboard/PIN/upload/editor/job/download tests; full pytest; ruff; `verify_upload.py` 100% |
 | 9 | Studio Pro: market-first generation, story/docx ingest with 24-page split, DE-EN/ES-EN bilingual front/back matter, one-click full auto, upload-first mobile UI, threaded Flask + watchdog + Drive-backed Colab bootstrap + backup hook | `DONE` | Phase 9 market/ingest/bilingual/full-auto/resilience tests; full pytest **118 passed**; ruff; `verify_upload.py` 100% |
+| 10 | Automation, Kaggle self-training, Hugging Face artifact mirroring, strict publication gate and release readiness | `DONE` | Phase 10 tests; full pytest/Ruff; Kaggle dry-run + authenticated read-only probe; demo remains `publication_ready=false` |
 
 ## Phase 1 Log
 
@@ -449,7 +452,8 @@ phase is `DONE`.
 - Trainer smoke: 15 images -> 15 × 1024px PNG + 15 captions; 15 × 10 × 10 / 1
   = **1500 steps**; TOML contains AdamW8bit, rank 32 and total_steps.
 
-All nine phases are now `DONE`. Phase 9 is the final phase of this programme.
+At this point in the historical log, Phases 1–7 were closed. Phases 8–10 and
+the post-Phase 9 production fixes are documented below.
 
 ## Phase 8 Log
 
@@ -681,3 +685,30 @@ dashboard. The HTTPS Serve hostname was unaffected.
   `--job train-lora --dry-run --gpu` -> staging and metadata OK.
 - Private Hugging Face upload -> `youssine/taleforge-outputs` (private dataset),
   93 files, including `release_report.json` and `quality_gate.json`.
+
+
+## Post-Phase 10 — CI and security gate remediation (2026-12-28)
+
+### Trigger and scope
+
+- The last pre-remediation `main` candidate was `d9e70a830d22ed114380ec7c11983408520647bd`.
+- GitHub Actions CI run `52176999606` failed in the unified verification step; CodeQL run `52176999653` passed.
+- The regression was in the release/verification tooling, not a demonstrated failure of the book-rendering pipeline. Phase 6 is reopened until the complete candidate gate passes.
+- All work is isolated on `fix/ci-quality-security-gates-2026-12-28`; `main` has not been changed.
+
+### Remediation implemented on the branch
+
+- Align the Phase 6 test with the unified `verify_local.py --security` workflow instead of checking removed legacy command lines.
+- Give the inventory test an explicit Git-tracked-only mode so temporary root files produced by earlier tests cannot alter the repository completeness count. The branch inventory is recalculated from the tracked tree.
+- Restrict the orchestration-adapter mypy check from following unrelated application imports; retain type checking of the adapter itself.
+- Save the complete Bandit JSON report as a CI artifact and make Medium/High findings blocking.
+- Add `pip check`, upgrade the pinned core dependencies, and scope the one remaining Pillow ImageMath advisory exception to `CVE-2026-137940`; the exception and source-level regression guard are documented separately.
+- Replace unsafe XML parsing for uploaded EPUB/DOCX content with `defusedxml` and add DTD/entity regression tests.
+- Replace unsafe URL opener usage with validated HTTP(S) clients, explicit timeouts, no automatic redirects, and destination validation.
+- Resolve Hugging Face dataset/model revisions to immutable 40-character commit SHAs in strict production, propagate the SHA to every related listing/download, and add tests that reject branch-name revisions.
+
+### Verification still required
+
+- GitHub Actions must pass for the final branch head, including the full test suite, Ruff, mypy adapter, Bandit Medium/High gate, pip-audit, demo release build, preflight/EPUB assertions and smoke test.
+- The CodeQL workflow must pass on the draft pull request.
+- No merge or publication-readiness claim is made by this remediation log. Demo output remains `publication_ready=false`.

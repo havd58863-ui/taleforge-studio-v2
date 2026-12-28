@@ -3,7 +3,7 @@
 A private commercial publishing platform for original children's stories, storybook illustration
 systems, coloring books, and market-ready print products.
 
-> **Status:** nine production phases are implemented and gated. `python run_server.py`
+> **Status:** ten production-hardening phases are documented. The CI/security verification gate is being re-run on an isolated branch; `main` remains unchanged. `python run_server.py`
 > → http://127.0.0.1:5000. The mobile-first studio is at `/dashboard` (PIN-protected
 > when `TALEFORGE_ACCESS_PIN` is set). Verified with Flask 3.1 on Python 3.11+ (tested
 > on 3.11 and 3.13). The full release gate is in `.github/workflows/ci.yml`.
