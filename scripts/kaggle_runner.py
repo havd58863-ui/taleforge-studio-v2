@@ -32,6 +32,7 @@ INCLUDE_TOP = {
     "assets",
     "training",
     "data",
+    "hf_revision.py",
     "requirements.txt",
     "requirements-lite.txt",
     "requirements-dev.txt",

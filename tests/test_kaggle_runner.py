@@ -31,6 +31,7 @@ def test_code_archive_contains_runtime_files_and_no_secrets(tmp_path):
 
     assert "app/config.py" in names
     assert "scripts/produce_full_book.py" in names
+    assert "hf_revision.py" in names
     assert "assets/fonts/Andika-Regular.ttf" in names
     assert ".env" not in names
     assert not any("__pycache__" in name for name in names)
