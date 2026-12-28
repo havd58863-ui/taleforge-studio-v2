@@ -41,10 +41,6 @@ class VisualReviewService:
         self.max_visual_tokens = max(1, int(max_visual_tokens))
 
     @staticmethod
-    def _image_b64(path: str | Path) -> str:
-        return base64.b64encode(Path(path).read_bytes()).decode("ascii")
-
-    @staticmethod
     def _as_bool(value: Any) -> Any:
         """Models sometimes return booleans as JSON strings; normalise them."""
         if isinstance(value, bool) or value is None:
