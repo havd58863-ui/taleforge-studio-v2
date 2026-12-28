@@ -1,8 +1,11 @@
 import os
 import tarfile
+from pathlib import Path
+
+import pytest
 
 from app.services.llm_client import LLMClient
-from app.services.ollama_runtime_service import discover_shelf, prepare_model_tree
+from app.services.ollama_runtime_service import OllamaServer, discover_shelf, prepare_model_tree
 
 
 def test_discover_shelf_materializes_flat_kaggle_tar(tmp_path, monkeypatch):
@@ -63,3 +66,18 @@ def test_ollama_content_falls_back_to_thinking(monkeypatch):
     text, raw = client._call_ollama("system", "user", None, 100, False)
     assert text == "PAGE 1: story"
     assert raw["message"]["thinking"] == "PAGE 1: story"
+
+
+
+def test_ollama_server_rejects_invalid_host_and_port():
+    server = OllamaServer(binary=Path("ollama"), models_dir=Path("models"))
+    assert server.base_url == f"http://{server.host}:{server.port}"
+
+    server.host = "127.0.0.1/redirect"
+    with pytest.raises(ValueError, match="plain hostname or IP address"):
+        _ = server.base_url
+
+    server.host = "127.0.0.1"
+    server.port = 65536
+    with pytest.raises(ValueError, match="port must be between"):
+        _ = server.base_url

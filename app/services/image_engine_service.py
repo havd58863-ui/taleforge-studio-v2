@@ -50,6 +50,7 @@ import requests
 from PIL import Image, ImageFilter, ImageOps
 
 from app.config import strict_production_enabled
+from app.services.huggingface_revision_service import resolve_hf_revision
 
 
 class QualityGateError(RuntimeError):
@@ -1249,10 +1250,19 @@ class ImageEngineService:
             raise RuntimeError("diffusers production requires CUDA, but no GPU is visible")
         dtype = torch.float16 if self.dtype in ("float16", "fp16", "half") else torch.float32
         load_kwargs: Dict[str, Any] = {"torch_dtype": dtype, "use_safetensors": True}
+        if not Path(self.model).exists():
+            load_kwargs["revision"] = resolve_hf_revision(
+                self.model, repo_type="model", token=os.getenv("HF_TOKEN")
+            )
         if dtype == torch.float16:
             load_kwargs["variant"] = "fp16"
         if self.controlnet:
-            controlnet = ControlNetModel.from_pretrained(self.controlnet, torch_dtype=dtype)
+            controlnet_kwargs: Dict[str, Any] = {"torch_dtype": dtype}
+            if not Path(self.controlnet).exists():
+                controlnet_kwargs["revision"] = resolve_hf_revision(
+                    self.controlnet, repo_type="model", token=os.getenv("HF_TOKEN")
+                )
+            controlnet = ControlNetModel.from_pretrained(self.controlnet, **controlnet_kwargs)
             pipe = StableDiffusionXLControlNetPipeline.from_pretrained(
                 self.model, controlnet=controlnet, **load_kwargs
             )
@@ -1267,15 +1277,23 @@ class ImageEngineService:
                     "IP-Adapter needs transformers with CLIPVisionModelWithProjection"
                 ) from exc
             adapter_subfolder, encoder_subfolder = self._ip_adapter_paths(self.ip_adapter)
+            adapter_revision = None
+            if not Path(self.ip_adapter).exists():
+                adapter_revision = resolve_hf_revision(
+                    self.ip_adapter, repo_type="model", token=os.getenv("HF_TOKEN")
+                )
             adapter_kwargs: Dict[str, Any] = {"image_encoder_folder": None}
             if adapter_subfolder:
                 adapter_kwargs["subfolder"] = adapter_subfolder
             if self.ip_adapter_weights:
                 adapter_kwargs["weight_name"] = self.ip_adapter_weights
+            if adapter_revision:
+                adapter_kwargs["revision"] = adapter_revision
             pipe.load_ip_adapter(self.ip_adapter, **adapter_kwargs)
             image_encoder = CLIPVisionModelWithProjection.from_pretrained(
                 self.ip_adapter,
                 subfolder=encoder_subfolder,
+                revision=adapter_revision,
                 torch_dtype=dtype,
             )
             pipe.register_modules(
@@ -1287,12 +1305,21 @@ class ImageEngineService:
             if not lora:
                 continue
             try:
-                pipe.load_lora_weights(lora)
+                lora_kwargs: Dict[str, Any] = {}
+                if not Path(lora).exists():
+                    lora_kwargs["revision"] = resolve_hf_revision(
+                        lora, repo_type="model", token=os.getenv("HF_TOKEN")
+                    )
+                pipe.load_lora_weights(lora, **lora_kwargs)
             except Exception as exc:  # noqa: BLE001 - a missing optional LoRA must not stop the sheet path
                 print(f"diffusers LoRA skipped: {lora} ({type(exc).__name__}: {exc})", flush=True)
         if self.turbo_lora:
             try:
                 kwargs = {"weight_name": self.turbo_weight_name} if self.turbo_weight_name else {}
+                if not Path(self.turbo_lora).exists():
+                    kwargs["revision"] = resolve_hf_revision(
+                        self.turbo_lora, repo_type="model", token=os.getenv("HF_TOKEN")
+                    )
                 pipe.load_lora_weights(self.turbo_lora, **kwargs)
                 print(
                     f"diffusers turbo LoRA loaded: {self.turbo_lora} "

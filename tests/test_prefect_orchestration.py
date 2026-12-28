@@ -1,6 +1,9 @@
 """Prefect adapter invariants with no Prefect server or GitHub Actions."""
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 
 from app.services.prefect_orchestration_service import PrefectOrchestrationService
@@ -49,3 +52,48 @@ def test_duplicate_stage_names_are_rejected(monkeypatch):
             flow_name="test-duplicate",
             stages=[("art", lambda: None), ("art", lambda: None)],
         )
+
+
+
+def test_prefect_rejects_non_http_api_url_before_request(monkeypatch):
+    prefect = types.ModuleType("prefect")
+    prefect.__path__ = []
+
+    def fake_flow(*args, **kwargs):
+        return None
+
+    def fake_task(*args, **kwargs):
+        return None
+
+    prefect.flow = fake_flow
+    prefect.task = fake_task
+    runners = types.ModuleType("prefect.task_runners")
+    runners.ThreadPoolTaskRunner = type("ThreadPoolTaskRunner", (), {})
+    prefect.task_runners = runners
+    monkeypatch.setitem(sys.modules, "prefect", prefect)
+    monkeypatch.setitem(sys.modules, "prefect.task_runners", runners)
+    monkeypatch.setenv("PREFECT_API_URL", "file:///etc/passwd")
+
+    assert PrefectOrchestrationService._prefect_available() is False
+
+
+def test_prefect_rejects_credentials_in_api_url_before_request(monkeypatch):
+    prefect = types.ModuleType("prefect")
+    prefect.__path__ = []
+
+    def fake_flow(*args, **kwargs):
+        return None
+
+    def fake_task(*args, **kwargs):
+        return None
+
+    prefect.flow = fake_flow
+    prefect.task = fake_task
+    runners = types.ModuleType("prefect.task_runners")
+    runners.ThreadPoolTaskRunner = type("ThreadPoolTaskRunner", (), {})
+    prefect.task_runners = runners
+    monkeypatch.setitem(sys.modules, "prefect", prefect)
+    monkeypatch.setitem(sys.modules, "prefect.task_runners", runners)
+    monkeypatch.setenv("PREFECT_API_URL", "https://user:pass@example.invalid:4200/api")
+
+    assert PrefectOrchestrationService._prefect_available() is False

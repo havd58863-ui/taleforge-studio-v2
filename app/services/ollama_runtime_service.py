@@ -13,6 +13,7 @@ from __future__ import annotations
 import gc
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -362,6 +363,10 @@ class OllamaServer:
 
     @property
     def base_url(self) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]+", str(self.host or "")):
+            raise ValueError("Ollama host must be a plain hostname or IP address")
+        if not 1 <= int(self.port) <= 65535:
+            raise ValueError("Ollama port must be between 1 and 65535")
         return f"http://{self.host}:{self.port}"
 
     def environment(self) -> Dict[str, str]:
@@ -410,7 +415,7 @@ class OllamaServer:
             if self.process is not None and self.process.poll() is not None:
                 raise RuntimeError(f"ollama serve exited with {self.process.returncode}")
             try:
-                with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=3) as response:
+                with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=3) as response:  # nosec B310 - base_url is HTTP-only and host/port validated
                     if response.status == 200:
                         return
             except Exception as exc:
@@ -419,7 +424,7 @@ class OllamaServer:
         raise TimeoutError(f"ollama did not become ready: {last_error}")
 
     def list_models(self) -> List[str]:
-        with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=15) as response:
+        with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=15) as response:  # nosec B310 - base_url is HTTP-only and host/port validated
             payload = json.loads(response.read().decode("utf-8"))
         return [
             str(item.get("name") or item.get("model") or "")
@@ -447,7 +452,7 @@ class OllamaServer:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310 - request URL derives from validated local base_url
                 response.read()
         except (urllib.error.URLError, TimeoutError):
             pass

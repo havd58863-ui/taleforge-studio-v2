@@ -19,7 +19,8 @@ from app.services.market_research_service import MarketResearchService
 from app.services.metadata_service import MetadataService
 from app.services.page_layout_service import KDP_BLEED_MM, KDP_MIN_GUTTER_MM, PageLayoutService
 from app.services.render_service import RenderService
-from app.services.story_ingest_service import StoryIngestService
+from app.services.story_ingest_service import StoryIngestError, StoryIngestService
+from app.services.huggingface_revision_service import resolve_hf_revision
 from app.services.studio_service import StudioService, StudioError
 
 
@@ -135,6 +136,24 @@ def test_bilingual_de_en_and_es_en_are_explicit_everywhere(app):
         assert "bilingual children's book" in metadata.seo_keywords
 
 
+def test_huggingface_revision_resolver_requires_a_commit_sha():
+    class FakeHubApi:
+        def __init__(self, sha):
+            self.sha = sha
+            self.request = None
+
+        def repo_info(self, *, repo_id, repo_type):
+            self.request = (repo_id, repo_type)
+            return type("RepoInfo", (), {"sha": self.sha})()
+
+    api = FakeHubApi("a" * 40)
+    assert resolve_hf_revision("org/model", repo_type="model", api=api) == "a" * 40
+    assert api.request == ("org/model", "model")
+
+    with pytest.raises(RuntimeError, match="immutable commit SHA"):
+        resolve_hf_revision("org/model", repo_type="model", api=FakeHubApi("main"))
+
+
 def test_story_ingest_splits_free_text_to_24_pages_with_scenes(client, project):
     response = client.post(
         f"/api/studio/projects/{project['id']}/ingest",
@@ -170,6 +189,34 @@ def test_story_ingest_supports_docx_and_json():
         "story.json", b'{"pages":[{"text":"Page one."},{"text":"Page two."}]}'
     )
     assert "Page one." in json_story and "Page two." in json_story
+
+
+def test_market_data_fetch_rejects_unapproved_network_targets():
+    from app.services.market_data_service import MarketDataService
+
+    for url in (
+        "http://openlibrary.org/search.json",
+        "https://example.com/search.json",
+        "https://openlibrary.org:8443/search.json",
+        "https://user:pass@openlibrary.org/search.json",
+    ):
+        with pytest.raises(ValueError, match="approved HTTPS catalogue host"):
+            MarketDataService._http_json(url)
+
+
+def test_story_ingest_rejects_entity_expansion_in_docx():
+    docx = io.BytesIO()
+    malicious_xml = (
+        '<?xml version="1.0"?>'
+        '<!DOCTYPE w:document [<!ENTITY secret "unexpected entity expansion">]>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:body><w:p><w:r><w:t>&secret;</w:t></w:r></w:p></w:body></w:document>'
+    )
+    with zipfile.ZipFile(docx, "w") as archive:
+        archive.writestr("word/document.xml", malicious_xml)
+
+    with pytest.raises(StoryIngestError, match="unsafe XML"):
+        StoryIngestService.extract_text("malicious.docx", docx.getvalue())
 
 
 def test_full_auto_runs_in_order_unloads_ollama_and_reports_progress(app, project, monkeypatch):

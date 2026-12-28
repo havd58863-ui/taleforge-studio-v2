@@ -13,10 +13,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from app.services.huggingface_revision_service import resolve_hf_revision
+
 DEFAULT_PATH = Path(
     os.getenv("TALEFORGE_WRITER_FEEDBACK_PATH", "data/writer_feedback.jsonl")
 )
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
+
 THINKING_RE = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.I | re.S)
 
 
@@ -166,16 +169,21 @@ class WriterFeedbackService:
             repo = (repo_id or self.repo_id or DEFAULT_REPO).strip()
             api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
             remote: List[Dict[str, Any]] = []
-            try:
-                cached = hf_hub_download(
-                    repo_id=repo,
-                    filename="writer_feedback.jsonl",
-                    repo_type="dataset",
-                    token=token,
+            remote_files = api.list_repo_files(repo_id=repo, repo_type="dataset")
+            if "writer_feedback.jsonl" in remote_files:
+                revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
+                pinned_files = api.list_repo_files(
+                    repo_id=repo, repo_type="dataset", revision=revision
                 )
-                remote = self._lines(Path(cached))
-            except Exception:  # noqa: BLE001 - first upload has no remote file
-                remote = []
+                if "writer_feedback.jsonl" in pinned_files:
+                    cached = hf_hub_download(
+                        repo_id=repo,
+                        filename="writer_feedback.jsonl",
+                        repo_type="dataset",
+                        token=token,
+                        revision=revision,
+                    )
+                    remote = self._lines(Path(cached))
             merged = self._merged_payload(remote)
             upload_path = self.path.with_name(f"{self.path.name}.merged")
             upload_path.write_text(

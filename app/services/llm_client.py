@@ -167,7 +167,10 @@ class LLMClient:
         """List installed Ollama models from the native ``/api/tags`` endpoint."""
         if self.provider != "ollama":
             return []
-        response = requests.get(f"{self.base_url}/api/tags", timeout=min(self.timeout, 15))
+        # Explicit bounded timeout; Bandit does not resolve min(self.timeout, 15) as a literal.
+        response = requests.get(  # nosec B113 - explicit bounded timeout on the next line
+            f"{self.base_url}/api/tags", timeout=min(self.timeout, 15)
+        )
         response.raise_for_status()
         data = response.json()
         return [

@@ -14,19 +14,21 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 231
+EXPECTED_CORE_TOTAL = 233
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
-    "app": 95,
+    "app": 96,
     "scripts": 35,
-    "docs": 13,
+    "docs": 14,
     "assets": 20,
     "tests": 25,
     ".github": 8,
@@ -48,6 +50,8 @@ CRITICAL: List[str] = [
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    "docs/superpowers/plans/2026-12-27-ci-verification-gate.md",
+    "app/services/huggingface_revision_service.py",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
@@ -154,15 +158,24 @@ def _gitignored(name: str) -> bool:
 
 
 def local_files(root: Path) -> Set[str]:
-    try:
-        result = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-            cwd=str(root), capture_output=True, text=True, timeout=60,
-        )
-        if result.returncode == 0 and result.stdout.strip():
+    """List tracked files in Git checkouts; scan the folder only outside Git.
+
+    Temporary files created by pytest, local reports, or an editor are not part
+    of the repository source inventory and must not change the completeness
+    score of a clean checkout.
+    """
+    git_executable = shutil.which("git")
+    if git_executable:
+        try:
+            result = subprocess.run(
+                [git_executable, "ls-files", "--cached"],
+                cwd=str(root), capture_output=True, text=True, timeout=60,
+            )
+        except (OSError, subprocess.SubprocessError):
+            result = None
+        if result is not None and result.returncode == 0:
             return {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    except Exception:
-        pass
+
     skip = {"__pycache__", ".git", ".pytest_cache", ".venv", "node_modules", ".mypy_cache", "instance"}
     files: Set[str] = set()
     for path in root.rglob("*"):
@@ -176,6 +189,8 @@ def local_files(root: Path) -> Set[str]:
 
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo or ""):
+        raise ValueError("GitHub repository must be supplied as owner/name")
     headers = {"User-Agent": "taleforge-verify"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -183,7 +198,7 @@ def remote_files(repo: str, token: str = "") -> Set[str]:
         url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
         request = urllib.request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310 - fixed api.github.com HTTPS origin
                 payload = json.loads(response.read())
             return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
         except urllib.error.HTTPError as exc:

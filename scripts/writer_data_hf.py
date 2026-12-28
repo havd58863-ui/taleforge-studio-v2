@@ -11,12 +11,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List
 
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from app.services.huggingface_revision_service import resolve_hf_revision  # noqa: E402
 
 
 def _load(path: Path) -> List[Dict[str, Any]]:
@@ -69,22 +77,28 @@ def upload(args: argparse.Namespace) -> int:
         print(f"uploaded {path} to {repo}/{args.path_in_repo or path.name}")
         return 0
     remote: List[Dict[str, Any]] = []
-    try:
-        cached = hf_hub_download(
-            repo_id=repo,
-            filename=args.path_in_repo or "writer_feedback.jsonl",
-            repo_type="dataset",
-            token=token,
+    remote_name = args.path_in_repo or "writer_feedback.jsonl"
+    remote_files = api.list_repo_files(repo_id=repo, repo_type="dataset")
+    if remote_name in remote_files:
+        revision = resolve_hf_revision(repo, repo_type="dataset", token=token, api=api)
+        pinned_files = api.list_repo_files(
+            repo_id=repo, repo_type="dataset", revision=revision
         )
-        for line in Path(cached).read_text(encoding="utf-8").splitlines():
-            try:
-                item = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(item, dict):
-                remote.append(item)
-    except Exception:  # noqa: BLE001 - first upload has no remote file
-        remote = []
+        if remote_name in pinned_files:
+            cached = hf_hub_download(
+                repo_id=repo,
+                filename=remote_name,
+                repo_type="dataset",
+                token=token,
+                revision=revision,
+            )
+            for line in Path(cached).read_text(encoding="utf-8").splitlines():
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    remote.append(item)
     merged: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for item in [*remote, *_load(path)]:
@@ -115,8 +129,10 @@ def download(args: argparse.Namespace) -> int:
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
         raise SystemExit("HF_TOKEN is required")
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import HfApi, hf_hub_download
 
+    api = HfApi(token=token)
+    revision = resolve_hf_revision(args.repo or DEFAULT_REPO, repo_type="dataset", token=token, api=api)
     target = Path(args.out)
     target.parent.mkdir(parents=True, exist_ok=True)
     local = hf_hub_download(
@@ -124,6 +140,7 @@ def download(args: argparse.Namespace) -> int:
         filename="writer_feedback.jsonl",
         repo_type="dataset",
         token=token,
+        revision=revision,
     )
     target.write_bytes(Path(local).read_bytes())
     print(f"downloaded {target}")

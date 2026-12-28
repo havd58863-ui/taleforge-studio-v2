@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.services.huggingface_revision_service import resolve_hf_revision
+
 DEFAULT_PATH = Path(os.getenv("TALEFORGE_LESSONS_PATH", "production_lessons.json"))
 MAX_ENTRIES = 50
 
@@ -107,13 +109,19 @@ class ProductionLessonsService:
                 pass
         if self.repo_id and os.getenv("HF_TOKEN"):
             try:
-                from huggingface_hub import hf_hub_download
+                from huggingface_hub import HfApi, hf_hub_download
 
+                token = os.getenv("HF_TOKEN")
+                api = HfApi(token=token)
+                revision = resolve_hf_revision(
+                    self.repo_id, repo_type="dataset", token=token, api=api
+                )
                 downloaded = hf_hub_download(
                     repo_id=self.repo_id,
                     filename=self.filename,
                     repo_type="dataset",
-                    token=os.getenv("HF_TOKEN"),
+                    token=token,
+                    revision=revision,
                 )
                 payload = json.loads(Path(downloaded).read_text(encoding="utf-8"))
                 if isinstance(payload, dict):

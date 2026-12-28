@@ -14,7 +14,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from PIL import Image, ImageDraw, ImageOps
 
@@ -655,7 +656,7 @@ class EbookService:
                     rootfiles = [el for el in container.iter() if _local(el.tag) == "rootfile"]
                     if not rootfiles or rootfiles[0].attrib.get("full-path") != "OEBPS/content.opf":
                         errors.append("container.xml rootfile must point to OEBPS/content.opf")
-                except ET.ParseError as exc:
+                except (ET.ParseError, DefusedXmlException) as exc:
                     errors.append(f"container.xml is not XML: {exc}")
 
             if "OEBPS/content.opf" not in names:
@@ -663,7 +664,7 @@ class EbookService:
                 return report
             try:
                 package = ET.fromstring(archive.read("OEBPS/content.opf"))
-            except ET.ParseError as exc:
+            except (ET.ParseError, DefusedXmlException) as exc:
                 errors.append(f"content.opf is not XML: {exc}")
                 report["passed"] = False
                 return report
@@ -771,7 +772,7 @@ class EbookService:
                     continue
                 try:
                     document = ET.fromstring(archive.read(href))
-                except ET.ParseError as exc:
+                except (ET.ParseError, DefusedXmlException) as exc:
                     errors.append(f"{item['href']} is not XML: {exc}")
                     continue
                 html_root = next((el for el in document.iter() if _local(el.tag) == "html"), None)
@@ -836,7 +837,7 @@ class EbookService:
                     }
                     if "cover" not in landmark_types or "bodymatter" not in landmark_types:
                         errors.append("nav.xhtml landmarks must include cover and bodymatter")
-                except ET.ParseError as exc:
+                except (ET.ParseError, DefusedXmlException) as exc:
                     errors.append(f"nav.xhtml is not XML: {exc}")
 
         if run_epubcheck:

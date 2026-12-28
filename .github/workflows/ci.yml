@@ -5,6 +5,12 @@ on:
   pull_request:
     branches: [main]
 
+# Cancel superseded runs on the same branch so the latest commit gets the
+# runner capacity and represents the branch's current state.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -91,6 +97,7 @@ jobs:
           name: release-evidence
           path: |
             output/verification/local_verification.json
+            output/verification/bandit-report.json
             output/ci/release_report.json
             output/ci/epub_validation.json
           if-no-files-found: warn
