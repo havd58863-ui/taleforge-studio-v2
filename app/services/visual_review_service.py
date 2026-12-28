@@ -7,6 +7,7 @@ compact JSON verdict so a failed page can be regenerated or inpainted.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -88,10 +89,13 @@ class VisualReviewService:
             "a wide/medium page that becomes a portrait is a critical failure. "
             "Use at most 1120 output tokens."
         )
+        resolved_image = Path(image_path).resolve()
+        image_bytes = resolved_image.read_bytes()
+        image_b64 = base64.b64encode(image_bytes).decode("ascii")
         result = self.llm.complete_vision(
             system,
             user,
-            self._image_b64(image_path),
+            image_b64,
             max_tokens=self.max_visual_tokens,
         )
         payload = extract_json(result.text)
@@ -105,7 +109,8 @@ class VisualReviewService:
             if key in payload:
                 payload[key] = self._as_bool(payload[key])
         payload["page"] = int(page.get("page", 0) or 0)
-        payload["image"] = str(image_path)
+        payload["image"] = str(resolved_image)
+        payload["image_sha256"] = hashlib.sha256(image_bytes).hexdigest()
         payload["model"] = result.model
         payload["latency_ms"] = result.latency_ms
         payload["token_budget"] = self.max_visual_tokens
