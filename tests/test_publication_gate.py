@@ -634,3 +634,40 @@ def test_reference_approval_rejects_duplicate_image_content_on_distinct_paths(tm
     result = PublicationGateService.reference_approval(manifest)
 
     assert result["passed"] is False
+
+
+
+def test_visual_review_accepts_one_image_for_both_pages_of_a_spread(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRICT_PRODUCTION", "1")
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png")
+    _sharp_image(art / "page_002.png", seed=1)
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, reference)
+    data = json.loads(art_manifest.read_text(encoding="utf-8"))
+    spread_image = data["story_images"][0]
+    data["story_images"][1] = spread_image
+    art_manifest.write_text(json.dumps(data), encoding="utf-8")
+    review_path = tmp_path / "visual_review.json"
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    review["pages"][1]["image"] = spread_image
+    review["pages"][1]["image_sha256"] = hashlib.sha256(Path(spread_image).read_bytes()).hexdigest()
+    review_path.write_text(json.dumps(review), encoding="utf-8")
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+
+    gate = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(reference),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(review_path),
+        demo=False,
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+
+    assert gate["checks"]["story_page_coverage"] is True
+    assert gate["checks"]["visual_review"] is True
