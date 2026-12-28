@@ -364,7 +364,6 @@ def _prepare_approved_reference_dataset(
     if gate.get("passed") is not True:
         raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
 
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     dataset_slug = f"taleforge-approved-ref-{fingerprint[:12]}"
     dataset_id = f"{username}/{dataset_slug}"
     dataset_folder = workdir / "approved-reference-dataset"
@@ -688,6 +687,9 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=21600)
     parser.add_argument("--poll", type=int, default=30)
     args = parser.parse_args()
+
+    if args.no_wait and args.job == "full-auto" and not args.fetch_only:
+        raise SystemExit("--no-wait is not allowed for the full-auto book pipeline")
 
     if args.fetch_only:
         if not args.kernel_id:
