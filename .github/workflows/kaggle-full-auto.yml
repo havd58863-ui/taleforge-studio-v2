@@ -4,19 +4,25 @@ on:
   workflow_dispatch:
     inputs:
       demo:
-        description: "Run the non-production demo smoke instead of publication mode"
+        description: "Run the non-publication demo smoke instead of production"
         required: false
         default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
       scene_probe:
-        description: "Generate/review three probe scenes only (wide, medium, spread)"
+        description: "Run the GPU reference + three-scene probe only"
         required: false
         default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
       exclude_niche:
-        description: "Comma-separated market tropes to skip (empty = no extra skip)"
+        description: "Comma-separated market tropes to skip"
         required: false
         default: "moving_house"
-  schedule:
-    - cron: "0 4 * * *"
 
 permissions:
   contents: read
@@ -28,20 +34,17 @@ concurrency:
 jobs:
   dispatch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     env:
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-      TALEFORGE_KAGGLE_SECRETS_DATASET: ${{ secrets.TALEFORGE_KAGGLE_SECRETS_DATASET }}
       TALEFORGE_OLLAMA_SHELF_DATASET: ${{ secrets.TALEFORGE_OLLAMA_SHELF_DATASET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_REPO_ID: ${{ secrets.HF_REPO_ID || 'youssine/taleforge-outputs' }}
-      HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'youssine/taleforge-references' }}
-      HF_WRITER_DATA_REPO: ${{ secrets.HF_WRITER_DATA_REPO || 'youssine/taleforge-writer-data' }}
-      TALEFORGE_KAGGLE_DEMO: ${{ github.event.inputs.demo || '0' }}
+      HF_REPO_ID: ${{ secrets.HF_REPO_ID || 'auto' }}
+      HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'auto' }}
+      TALEFORGE_KAGGLE_DEMO: ${{ github.event.inputs.demo || 'false' }}
       TALEFORGE_EXCLUDE_NICHES: ${{ github.event.inputs.exclude_niche || 'moving_house' }}
-      TALEFORGE_SCENE_PROBE: ${{ github.event.inputs.scene_probe || '0' }}
+      TALEFORGE_SCENE_PROBE: ${{ github.event.inputs.scene_probe || 'false' }}
       PYTHONUNBUFFERED: "1"
 
     steps:
@@ -56,46 +59,74 @@ jobs:
       - name: Install Kaggle client
         run: |
           python -m pip install --upgrade pip
-          pip install "kaggle==2.2.5" "six"
+          pip install "kaggle==2.2.5" "six" "huggingface_hub>=0.26,<1"
 
       - name: Validate required secrets
         run: |
-          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN is required for output mirroring"; exit 1; }
-          if [ -z "${KAGGLE_KEY:-}" ] && [ -z "${KAGGLE_API_TOKEN:-}" ]; then
-            echo "::error::KAGGLE_KEY or KAGGLE_API_TOKEN is required"
-            exit 1
-          fi
-          if [ -z "${KAGGLE_USERNAME:-}" ] && [ -z "${KAGGLE_API_TOKEN:-}" ]; then
-            echo "::error::KAGGLE_USERNAME is required for legacy KAGGLE_KEY authentication"
-            exit 1
-          fi
-          if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            echo "::notice::using ${KAGGLE_USERNAME}/taleforge-secrets for kernel-side Hugging Face upload"
-          fi
-          if [ "${TALEFORGE_KAGGLE_DEMO:-0}" != "true" ] && [ -z "${TALEFORGE_OLLAMA_SHELF_DATASET:-}" ]; then
-            echo "::error::TALEFORGE_OLLAMA_SHELF_DATASET is required for automatic publication runs"
+          test -n "${KAGGLE_API_TOKEN:-}" || { echo "::error::KAGGLE_API_TOKEN with write permission is required"; exit 1; }
+          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN with write permission for private datasets is required"; exit 1; }
+          if [ "${TALEFORGE_KAGGLE_DEMO:-false}" != "true" ] && [ -z "${TALEFORGE_OLLAMA_SHELF_DATASET:-}" ]; then
+            echo "::error::TALEFORGE_OLLAMA_SHELF_DATASET is required for scene probes and production runs"
             exit 1
           fi
 
-      - name: Push code dataset and launch Kaggle kernel (no wait)
+      - name: Run Kaggle kernel and wait for evidence
+        id: dispatch
+        shell: bash
         run: |
-          if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            TALEFORGE_KAGGLE_SECRETS_DATASET="${KAGGLE_USERNAME}/taleforge-secrets"
-          fi
-          args=(--job full-auto --gpu --no-wait)
-          if [ "${TALEFORGE_SCENE_PROBE:-0}" = "true" ]; then
+          set +e
+          args=(--job full-auto --gpu --timeout 19800 --poll 30
+                --download-dir "$RUNNER_TEMP/taleforge-kaggle-output"
+                --hf-repo "$HF_REPO_ID"
+                --hf-diagnostics-repo "$HF_REFERENCES_REPO")
+          if [ "${TALEFORGE_SCENE_PROBE:-false}" = "true" ]; then
             args+=(--scene-probe)
           fi
           if [ -n "${TALEFORGE_EXCLUDE_NICHES:-}" ]; then
             args+=(--exclude-niche "$TALEFORGE_EXCLUDE_NICHES")
           fi
-          if [ -n "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            args+=(--secrets-dataset "$TALEFORGE_KAGGLE_SECRETS_DATASET")
-          fi
-          if [ -n "${TALEFORGE_OLLAMA_SHELF_DATASET:-}" ]; then
-            args+=(--extra-dataset "$TALEFORGE_OLLAMA_SHELF_DATASET")
-          fi
-          if [ -n "${HF_REPO_ID:-}" ]; then
-            args+=(--hf-repo "$HF_REPO_ID")
-          fi
           python scripts/kaggle_runner.py "${args[@]}"
+          result=$?
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          exit "$result"
+
+      - name: Write redacted Kaggle status
+        if: always()
+        env:
+          RUN_EXIT_CODE: ${{ steps.dispatch.outputs.exit_code }}
+          DEMO_MODE: ${{ github.event.inputs.demo || 'false' }}
+          SCENE_PROBE_MODE: ${{ github.event.inputs.scene_probe || 'false' }}
+          JOB_OUTCOME: ${{ steps.dispatch.outcome }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          payload = {
+              "schema": "taleforge.kaggle_status.v1",
+              "run_type": (
+                  "demo" if os.getenv("DEMO_MODE") == "true"
+                  else "scene_probe" if os.getenv("SCENE_PROBE_MODE") == "true"
+                  else "publication"
+              ),
+              "workflow_outcome": os.getenv("JOB_OUTCOME", "unknown"),
+              "runner_exit_code": os.getenv("RUN_EXIT_CODE", ""),
+              "publication_ready": False,
+              "private_evidence_storage": "huggingface_private_dataset",
+              "note": "Book content, prompts, references, generated images and detailed reports are not included in this public artifact.",
+          }
+          Path("kaggle-status.json").write_text(
+              json.dumps(payload, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload redacted Kaggle status
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-status
+          path: kaggle-status.json
+          if-no-files-found: error
+          retention-days: 14
