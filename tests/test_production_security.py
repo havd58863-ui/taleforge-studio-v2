@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from PIL import Image
 
 from app import create_app
 from app.config import TestingConfig
@@ -73,3 +74,98 @@ def test_operator_login_unlocks_api_and_admin_routes(tmp_path):
 
     assert client.get("/api/stories").status_code == 200
     assert client.get("/admin/").status_code == 200
+
+
+
+def _authenticated_quality_client(tmp_path):
+    class AppConfig(ProductionTestConfig):
+        OUTPUT_DIR = str(tmp_path / "output")
+        STUDIO_DIR = str(tmp_path / "studio")
+        STUDIO_JOB_DIR = str(tmp_path / "jobs")
+        PRIVATE_DATA_DIR = str(tmp_path / "private")
+        GENERATED_DIR = str(tmp_path / "generated")
+        REFERENCE_DIR = str(tmp_path / "references")
+
+    client = create_app(AppConfig).test_client()
+    response = client.post(
+        "/studio/login",
+        data={"pin": "24681357", "next": "/dashboard"},
+    )
+    assert response.status_code == 302
+    return client
+
+
+def test_quality_image_accepts_image_beneath_an_allowed_root(tmp_path):
+    client = _authenticated_quality_client(tmp_path)
+    image_path = tmp_path / "output" / "quality" / "valid.png"
+    image_path.parent.mkdir(parents=True)
+    Image.new("RGB", (64, 96), (120, 80, 40)).save(image_path)
+
+    response = client.post(
+        "/api/quality/image",
+        json={"root": "output", "image": "quality/valid.png"},
+    )
+
+    assert response.status_code == 200
+    assert "metrics" in response.get_json()
+
+
+@pytest.mark.parametrize(
+    "image_path",
+    [
+        "/etc/passwd",
+        "../outside.png",
+        "quality\\..\\outside.png",
+        "C:/private/secret.png",
+        "",
+    ],
+)
+def test_quality_image_rejects_absolute_and_parent_traversal_paths(tmp_path, image_path):
+    client = _authenticated_quality_client(tmp_path)
+    response = client.post(
+        "/api/quality/image",
+        json={"root": "output", "image": image_path},
+    )
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid_image_path"
+
+
+def test_quality_image_rejects_symlink_escape(tmp_path):
+    client = _authenticated_quality_client(tmp_path)
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (64, 96), (120, 80, 40)).save(outside)
+    root = tmp_path / "output"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "escape.png").symlink_to(outside)
+
+    response = client.post(
+        "/api/quality/image",
+        json={"root": "output", "image": "escape.png"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid_image_path"
+
+
+@pytest.mark.parametrize(
+    "root_name,image_path",
+    [
+        ("unknown", "valid.png"),
+        ("output", "missing.png"),
+        ("output", "folder"),
+        ("output", "notes.txt"),
+    ],
+)
+def test_quality_image_rejects_missing_non_image_and_directory_paths(
+    tmp_path, root_name, image_path
+):
+    client = _authenticated_quality_client(tmp_path)
+    (tmp_path / "output" / "folder").mkdir(parents=True, exist_ok=True)
+
+    response = client.post(
+        "/api/quality/image",
+        json={"root": root_name, "image": image_path},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] in {"invalid_image_root", "invalid_image_path"}
