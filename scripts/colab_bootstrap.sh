@@ -33,7 +33,7 @@ elif [ ! -s "$SECRET_KEY_FILE" ] || [ "$(wc -c < "$SECRET_KEY_FILE")" -lt 32 ]; 
 fi
 chmod 600 "$SECRET_KEY_FILE"
 
-mkdir -p "$PERSIST"/{archives,models/ollama,models/comfyui/checkpoints,models/comfyui/loras,models/huggingface,models/loras,studio,studio_jobs,output,backups,private,tools,prefect}
+mkdir -p "$PERSIST"/{archives,models/ollama,models/comfyui/checkpoints,models/comfyui/loras,models/huggingface,models/loras,studio,studio_jobs,output,backups,private/private_cache,private/datasets,private/generated,private/references,vector_store,tools,prefect}
 mkdir -p "$RUNTIME_VENV" "$CACHE_ROOT/pip" "$CACHE_ROOT/tmp"
 
 ENV_FILE="$PERSIST/env.sh"
@@ -46,6 +46,12 @@ export STUDIO_DIR="$PERSIST/studio"
 export STUDIO_JOB_DIR="$PERSIST/studio_jobs"
 export STUDIO_BACKUP_DIR="$PERSIST/backups"
 export OUTPUT_DIR="$PERSIST/output"
+export DATABASE_URL="sqlite:///$PERSIST/taleforge.db"
+export DATASET_DIR="$PERSIST/private/datasets"
+export GENERATED_DIR="$PERSIST/private/generated"
+export REFERENCE_DIR="$PERSIST/private/references"
+export VECTOR_DB_PATH="$PERSIST/vector_store/faiss.index"
+export VECTOR_METADATA_PATH="$PERSIST/vector_store/metadata.json"
 export OLLAMA_MODELS="$PERSIST/models/ollama"
 export COMFYUI_MODELS="$PERSIST/models/comfyui"
 export LORA_DIR="$PERSIST/models/loras"
