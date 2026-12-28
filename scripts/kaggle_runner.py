@@ -26,6 +26,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 DEFAULT_JOB = "full-auto"
 INCLUDE_TOP = {
     "app",
@@ -315,15 +317,17 @@ def _prepare_approved_reference_dataset(
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
         raise RuntimeError("HF_TOKEN is required to retrieve the human-approved reference pack")
-    if not repo_id or repo_id == "auto":
-        raise RuntimeError("HF_REFERENCES_REPO must identify the private reference dataset")
-
     try:
         from huggingface_hub import HfApi, snapshot_download
     except ImportError as exc:
         raise RuntimeError("huggingface_hub is required to retrieve approved references") from exc
 
     api = HfApi(token=token)
+    if not repo_id or repo_id == "auto":
+        identity = api.whoami().get("name", "")
+        if not identity:
+            raise RuntimeError("could not resolve the Hugging Face account for approved references")
+        repo_id = f"{identity}/taleforge-references"
     info = api.repo_info(repo_id=repo_id, repo_type="dataset")
     if getattr(info, "private", None) is not True:
         raise RuntimeError("approved reference repository must be private")
