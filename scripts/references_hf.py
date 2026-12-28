@@ -15,15 +15,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 import shutil
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from hf_revision import resolve_hf_revision
+
+def _resolve_hf_revision(*args, **kwargs):
+    """Load the shared resolver after establishing the script import root."""
+    from hf_revision import resolve_hf_revision
+
+    return resolve_hf_revision(*args, **kwargs)
 
 
 def _api(token: str):
@@ -99,7 +104,7 @@ def download(args: argparse.Namespace) -> int:
         raise SystemExit("HF_TOKEN is required")
     api = _api(token)
     repo = _repo_id(api, args.repo)
-    revision = resolve_hf_revision(
+    revision = _resolve_hf_revision(
         "HF_REFERENCES_REVISION", repo_id=repo, repo_type="dataset", api=api
     )
     out = Path(args.out)
@@ -132,7 +137,7 @@ def download_latest(args: argparse.Namespace) -> int:
         if not user:
             raise SystemExit("could not determine the Hugging Face user")
         repo = os.getenv("HF_REFERENCES_REPO", "").strip() or f"{user}/taleforge-references"
-    revision = resolve_hf_revision(
+    revision = _resolve_hf_revision(
         "HF_REFERENCES_REVISION", repo_id=repo, repo_type="dataset", api=api
     )
     files = api.list_repo_files(repo_id=repo, repo_type="dataset", revision=revision)
@@ -215,7 +220,7 @@ def download_style(args: argparse.Namespace) -> int:
         if not user:
             raise SystemExit("could not determine the Hugging Face user")
         repo = os.getenv("HF_REPO_ID", "").strip() or f"{user}/taleforge-outputs"
-    revision = resolve_hf_revision(
+    revision = _resolve_hf_revision(
         "HF_OUTPUT_HISTORY_REVISION", repo_id=repo, repo_type="dataset", api=api
     )
     files = api.list_repo_files(repo_id=repo, repo_type="dataset", revision=revision)
