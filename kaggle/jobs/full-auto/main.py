@@ -546,22 +546,22 @@ def _publication_env() -> dict:
 
 
 def _reference_pack_status(out: Path) -> tuple[bool, str]:
-    """Return approval state and a short reason without running more work."""
-    manifest = out / "references" / "reference_manifest.json"
-    if not manifest.exists():
+    """Re-run the human approval gate; a legacy approved flag is not sufficient."""
+    manifest_path = out / "references" / "reference_manifest.json"
+    if not manifest_path.is_file():
         return False, "reference manifest is missing"
     try:
-        payload = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return False, f"reference manifest is unreadable: {exc}"
-    if payload.get("approved"):
-        return True, "reference pack approved"
-    approval = payload.get("approval") or {}
-    checks = approval.get("checks") or {
-        name: ok for name, ok in approval.items() if isinstance(ok, bool)
-    }
-    failed = ", ".join(name for name, ok in checks.items() if not ok) or "approval checks failed"
-    return False, f"reference pack is not approved ({failed})"
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return False, "reference manifest must contain a JSON object"
+        sys.path.insert(0, str(REPO))
+        from app.services.publication_gate_service import PublicationGateService
+        result = PublicationGateService.reference_approval(payload)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return False, f"reference approval could not be revalidated: {type(exc).__name__}"
+    if result.get("passed") is True:
+        return True, "human-approved reference pack verified"
+    return False, str(result.get("reason") or "human approval verification failed")
 
 
 def _run_visual_review(out: Path) -> dict:
