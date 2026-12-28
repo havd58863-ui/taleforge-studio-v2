@@ -25,6 +25,19 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p output
 
+if [ "$APP_ENV" = "production" ] || [ "$APP_ENV" = "prod" ]; then
+  if [ "${#TALEFORGE_ACCESS_PIN:-0}" -lt 8 ]; then
+    echo "Production requires TALEFORGE_ACCESS_PIN with at least 8 characters." >&2
+    exit 1
+  fi
+  if [ "${#SECRET_KEY:-0}" -lt 32 ] || [ "${SECRET_KEY:-}" = "dev-secret-key" ]; then
+    echo "Production requires a non-default SECRET_KEY with at least 32 characters." >&2
+    exit 1
+  fi
+elif [ -z "${TALEFORGE_ACCESS_PIN:-}" ]; then
+  echo "WARNING: TALEFORGE_ACCESS_PIN is empty. Set it before exposing the dashboard." >&2
+fi
+
 if ! command -v tailscale >/dev/null 2>&1; then
   echo "Tailscale is not installed. Install it from https://tailscale.com/download" >&2
   echo "On Colab: curl -fsSL https://tailscale.com/install.sh | sh" >&2
@@ -63,10 +76,6 @@ else
   else
     $SUDO tailscale up --hostname "${TAILSCALE_HOSTNAME:-taleforge-studio}"
   fi
-fi
-
-if [ -z "${TALEFORGE_ACCESS_PIN:-}" ]; then
-  echo "WARNING: TALEFORGE_ACCESS_PIN is empty. Set it before exposing the dashboard." >&2
 fi
 
 echo "Starting TaleForge on ${HOST}:${PORT} (APP_ENV=${APP_ENV})…"
