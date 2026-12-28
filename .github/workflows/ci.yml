@@ -91,6 +91,7 @@ jobs:
           name: release-evidence
           path: |
             output/verification/local_verification.json
+            output/verification/bandit_full.json
             output/ci/release_report.json
             output/ci/epub_validation.json
           if-no-files-found: warn
