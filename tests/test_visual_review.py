@@ -97,6 +97,7 @@ def test_visual_review_maps_wide_spread_art_to_both_pages(tmp_path):
     assert review["passed"] is True
     assert review["reviewed"] == 2
     assert all(item["image"].endswith("wide_008.png") for item in review["pages"])
+    assert review["pages"][0]["image_sha256"] == review["pages"][1]["image_sha256"]
 
 
 class StringBoolVisionLLM(FakeVisionLLM):
