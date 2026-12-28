@@ -1,4 +1,4 @@
 # Optional LLM-as-a-judge evaluation suite. Install only when running
 # comparative manuscript/prompt evaluations; it is intentionally excluded
 # from the normal Colab bootstrap to keep the base environment lighter.
-deepeval==4.2.4
+deepeval==4.3.7
