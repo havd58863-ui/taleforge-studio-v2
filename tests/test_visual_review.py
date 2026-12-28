@@ -1,6 +1,7 @@
 """Image-first visual review service tests."""
 from __future__ import annotations
 
+import hashlib
 import json
 
 from PIL import Image
@@ -44,6 +45,8 @@ def test_visual_review_returns_compact_verdict(tmp_path):
     assert review["passed"] is True
     assert review["token_budget"] == 1120
     assert review["page"] == 1
+    assert review["image"] == str(image.resolve())
+    assert review["image_sha256"] == hashlib.sha256(image.read_bytes()).hexdigest()
 
 
 def test_visual_review_ignores_front_matter_without_art(tmp_path):
