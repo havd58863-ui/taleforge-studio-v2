@@ -841,6 +841,13 @@ def test_manual_reference_approval_binds_fingerprint_to_exact_assets(tmp_path):
     reference = tmp_path / "reference_sheet.png"
     _sharp_image(reference, size=(2048, 2048))
     manifest_path, _ = _write_manifests(tmp_path, reference, approved=False)
+    pending_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    pending_manifest["approval"] = {
+        "status": "pending_human_review",
+        "automated_checks_passed": True,
+        "checks": {"all_characters": True, "close_medium_full": True, "sheet": True},
+    }
+    manifest_path.write_text(json.dumps(pending_manifest), encoding="utf-8")
     art = tmp_path / "art"
     art.mkdir()
     reviews = []
