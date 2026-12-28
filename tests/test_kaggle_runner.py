@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import importlib.util
 import json
 import stat
@@ -593,3 +594,95 @@ def test_kernel_refuses_publication_when_approved_reference_pack_is_missing(tmp_
         pass
     else:
         raise AssertionError("publication must fail before generation when no approved reference pack is mounted")
+
+
+
+def _load_full_auto_kernel():
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel_scene_attestation",
+        ROOT / "kaggle" / "jobs" / "full-auto" / "main.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write_approved_probe_bundle(tmp_path):
+    reference_root = tmp_path / "reference_pack"
+    reference_root.mkdir()
+    approval_root = tmp_path
+    scene_art = approval_root / "scene_art"
+    scene_art.mkdir()
+    reviews = []
+    approved_reviews = []
+    for page in (1, 2, 8):
+        image = scene_art / f"page_{page:03d}.png"
+        image.write_bytes(f"scene-{page}".encode("utf-8"))
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        reviews.append({
+            "page": page,
+            "passed": True,
+            "image": f"scene_art/{image.name}",
+            "image_sha256": digest,
+        })
+        approved_reviews.append({
+            "page": page,
+            "filename": image.name,
+            "sha256": digest,
+        })
+    report = {
+        "status": "PASS",
+        "failures": 0,
+        "pages": [1, 2, 8],
+        "reviews": reviews,
+    }
+    report_path = approval_root / "scene_probe_report.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    manifest = {
+        "approval": {
+            "scene_probe_sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+            "scene_probe_reviews": approved_reviews,
+        }
+    }
+    (reference_root / "reference_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    return reference_root, report_path, scene_art
+
+
+def test_kernel_verifies_scene_probe_report_and_three_exact_scene_digests(tmp_path):
+    module = _load_full_auto_kernel()
+    reference_root, report_path, scene_art = _write_approved_probe_bundle(tmp_path)
+
+    verified = module._verify_approved_scene_probe(reference_root)
+
+    assert verified["status"] == "PASS"
+    assert len(verified["reviews"]) == 3
+
+
+def test_kernel_rejects_scene_probe_report_changed_after_human_approval(tmp_path):
+    module = _load_full_auto_kernel()
+    reference_root, report_path, scene_art = _write_approved_probe_bundle(tmp_path)
+    report_path.write_text(report_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+
+    try:
+        module._verify_approved_scene_probe(reference_root)
+    except RuntimeError as exc:
+        assert "scene probe" in str(exc).lower()
+    else:
+        raise AssertionError("changed scene-probe report must invalidate human approval")
+
+
+def test_kernel_rejects_scene_probe_image_changed_after_human_approval(tmp_path):
+    module = _load_full_auto_kernel()
+    reference_root, report_path, scene_art = _write_approved_probe_bundle(tmp_path)
+    image = scene_art / "page_002.png"
+    image.write_bytes(b"changed-after-approval")
+
+    try:
+        module._verify_approved_scene_probe(reference_root)
+    except RuntimeError as exc:
+        assert "scene" in str(exc).lower() or "image" in str(exc).lower()
+    else:
+        raise AssertionError("changed probe images must invalidate human approval")
