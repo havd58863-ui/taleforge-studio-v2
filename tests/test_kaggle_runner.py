@@ -534,3 +534,62 @@ def test_demo_and_scene_probe_are_complete_but_never_publication_ready(tmp_path)
     assert probe[0] == "complete"
     assert demo[2] is False
     assert probe[2] is False
+
+
+
+def test_full_auto_publication_requires_a_sha256_reference_fingerprint():
+    try:
+        runner._validate_reference_fingerprint("publication", "")
+    except ValueError as exc:
+        assert "fingerprint" in str(exc).lower()
+    else:
+        raise AssertionError("full publication must require a human-approved reference fingerprint")
+
+    try:
+        runner._validate_reference_fingerprint("publication", "not-a-sha")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("malformed reference fingerprints must be rejected")
+
+    assert runner._validate_reference_fingerprint("scene_probe", "") == ""
+
+
+def test_kernel_config_records_the_exact_approved_reference_dataset(tmp_path):
+    job_dir = ROOT / "kaggle" / "jobs" / "full-auto"
+    stage, _ = runner._prepare_kernel(
+        tmp_path,
+        job_dir,
+        "tester",
+        "tester/taleforge-code",
+        "",
+        True,
+        extra_datasets=["tester/taleforge-approved-ref-abcdef123456"],
+        approved_reference_fingerprint="a" * 64,
+        approved_reference_dataset="tester/taleforge-approved-ref-abcdef123456",
+    )
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    metadata = json.loads((stage / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert config["approved_reference_fingerprint"] == "a" * 64
+    assert config["approved_reference_dataset"] == "tester/taleforge-approved-ref-abcdef123456"
+    assert "tester/taleforge-approved-ref-abcdef123456" in metadata["dataset_sources"]
+
+
+def test_kernel_refuses_publication_when_approved_reference_pack_is_missing(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "INPUT", tmp_path / "input")
+    monkeypatch.setenv("TALEFORGE_REFERENCE_FINGERPRINT", "a" * 64)
+    monkeypatch.setenv("TALEFORGE_APPROVED_REFERENCE_DATASET", "tester/taleforge-approved-ref-abcdef123456")
+
+    try:
+        module.discover_approved_reference_pack()
+    except (RuntimeError, FileNotFoundError, ValueError):
+        pass
+    else:
+        raise AssertionError("publication must fail before generation when no approved reference pack is mounted")
