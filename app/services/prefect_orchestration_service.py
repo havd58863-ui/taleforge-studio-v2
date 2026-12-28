@@ -11,7 +11,7 @@ import logging
 import os
 from urllib.parse import urlsplit
 
-import requests  # type: ignore[import-untyped]
+import requests
 from typing import Any, Callable, Dict, Iterable, List, Tuple
 
 LOGGER = logging.getLogger(__name__)

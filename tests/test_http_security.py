@@ -103,6 +103,7 @@ def test_market_catalogue_http_uses_https_allowlist_timeout_and_no_redirects(mon
         "http://openlibrary.org/subjects/bedtime.json",
         "https://evil.example/metadata",
         "https://user:password@openlibrary.org/subjects/bedtime.json",
+        "https://openlibrary.org:8443/subjects/bedtime.json",
     ],
 )
 def test_market_catalogue_http_rejects_untrusted_urls_before_network(monkeypatch, url):
@@ -180,9 +181,10 @@ def test_remote_inventory_rejects_repo_path_injection(monkeypatch):
         requests, "get",
         lambda *args, **kwargs: pytest.fail("invalid repository selector must not reach HTTP client"),
     )
-    with pytest.raises(SystemExit) as exc:
-        remote_files("../attacker/../../private")
-    assert "owner/repository" in str(exc.value)
+    for repository in ("../private", "owner/..", "../attacker/../../private"):
+        with pytest.raises(SystemExit) as exc:
+            remote_files(repository)
+        assert "owner/repository" in str(exc.value)
 
 
 def test_resolve_hf_revision_accepts_configured_commit_sha_without_network(monkeypatch):

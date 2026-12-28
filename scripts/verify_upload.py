@@ -2,7 +2,7 @@
 
     python scripts/verify_upload.py --path .                        # after git clone
     python scripts/verify_upload.py --path . --strict-books         # also require output/library
-    GITHUB_TOKEN=ghp_... python scripts/verify_upload.py --remote havd58863-ui/taleforge-studio
+    GITHUB_TOKEN=ghp_... python scripts/verify_upload.py --remote havd58863-ui/taleforge-studio-v2
 
 Exit code 0 = complete, 1 = something is missing.
 
@@ -185,7 +185,11 @@ def local_files(root: Path, *, tracked_only: bool = False) -> Set[str]:
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
     """Read a repository tree through the validated HTTPS GitHub API."""
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+    if not re.fullmatch(
+        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
+        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?",
+        repo,
+    ):
         raise SystemExit("repository must use the owner/repository form")
     headers = {"User-Agent": "taleforge-verify"}
     if token:

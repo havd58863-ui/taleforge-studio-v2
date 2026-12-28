@@ -49,7 +49,7 @@ systems, coloring books, and market-ready print products.
 | Ops | Docker + compose (Postgres/Redis/MinIO), healthcheck, gunicorn, smoke test, pytest, GitHub Actions release gate; Colab restart keeps the venv on `/content` and durable data on Drive |
 
 *Per-stage open-source tool matrix, licences and install commands: **[docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)**.*
-*Phases 1–9 and their acceptance criteria: **[docs/PRODUCTION_ROADMAP_STATE.md](docs/PRODUCTION_ROADMAP_STATE.md)**; wider plan: **[docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)**.*
+*Phases 1–10 and their acceptance criteria: **[docs/PRODUCTION_ROADMAP_STATE.md](docs/PRODUCTION_ROADMAP_STATE.md)**; wider plan: **[docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)**.*
 *Workflow orchestration: Prefect tracks Full Auto stages, while JobManager preserves one GPU worker. n8n remains optional for external integrations: **[docs/N8N.md](docs/N8N.md)**.*
 
 ### The production chain (one command)
@@ -268,7 +268,7 @@ taleforge-studio/
 ├── secure_data/               # private LoRAs, references, datasets, generated (git-ignored)
 ├── vector_store/              # FAISS index + metadata (git-ignored)
 ├── scripts/                   # ideate, write, generate, produce_full_book, preflight, tailscale UI
-├── tests/                     # 10 pytest modules, Phase 1 → Phase 9
+├── tests/                     # 10 pytest modules, Phase 1 → Phase 10
 ├── docs/                      # roadmap, master plan, toolchain, quality, upload guide
 ├── .github/workflows/ci.yml   # ruff + pytest + release pack + completeness + smoke
 ├── run_server.py  wsgi.py  api_app.py  database.py
@@ -571,7 +571,8 @@ qpdf, an ICC profile and optional EPUBCheck before installing `requirements-dev.
 
 ## Roadmap
 
-Phases 1–9 are `DONE` and committed independently; the authoritative state and acceptance
+Phases 1–5 and 7–10 had been closed; Phase 6 is reopened for full CI/security
+revalidation after a verification regression. The authoritative state and acceptance
 evidence live in `docs/PRODUCTION_ROADMAP_STATE.md`. Future work:
 
 * Auth + multi-tenant projects
