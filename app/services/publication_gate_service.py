@@ -155,7 +155,10 @@ class PublicationGateService:
         if not manifest.get("approved"):
             reason = "reference pack is not approved"
         elif not complete:
-            reason = "each character needs three distinct passing images per view and at least ten distinct images overall"
+            reason = (
+                "each character needs three distinct passing images per view "
+                "and at least ten distinct images overall"
+            )
         elif not sheet_ok:
             reason = "the approved reference sheet is missing or failed its print gate"
         return {
@@ -465,6 +468,7 @@ class PublicationGateService:
                 if type(expected_story_pages) is int and expected_story_pages > 0
                 else set()
             )
+
             def review_matches_current_art(item: Any) -> bool:
                 if not isinstance(item, dict) or type(item.get("page")) is not int:
                     return False
