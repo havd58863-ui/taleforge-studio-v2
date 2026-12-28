@@ -18,7 +18,7 @@ systems, coloring books, and market-ready print products.
 | Market research | Saturation + demand + near-duplicate titles from your own Kaggle export, with an explicit `confidence` flag |
 | Series decision | Seven-dimension property score → `single_book` / `sequel_optional` / `trilogy` / `open_series` |
 | Story Director | A hard `StoryBrief`: page count, word budget, 9-beat arc, refrain ×3, style bible, constraints |
-| Real writer | Any OpenAI-compatible model or local Ollama writes inside the brief; deterministic offline scaffold when unset |
+| Real writer | Development accepts OpenAI-compatible endpoints or local Ollama; strict production requires the pinned Ollama Gemma 4 31B writer and refuses hosted/offline fallback |
 | Editorial gate | Word budget, reading level (Flesch-Kincaid), refrain discipline, safety, beat coverage — pass/fail |
 | Scene prompts | Per-engine recipes (SDXL/Flux/Midjourney/DALL·E) with character tokens, CLIP limit, negatives |
 | Print prep | Upscale (Real-ESRGAN or Lanczos), fit to bleed page, CMYK, gate |

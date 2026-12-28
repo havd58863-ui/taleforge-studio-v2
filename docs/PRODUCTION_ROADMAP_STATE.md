@@ -21,7 +21,7 @@ verification gate and blocks a new release until it passes again.
 | Phase | Scope | Status | Gate |
 |---|---|---|---|
 | 1 | Unify the 32-page trade contract; fix spread text/scene loss; align spreads to climax/finale; deduplicate coloring pages | `DONE` | Phase test extracts every story text from the rendered PDF, checks 2 spreads on climax/image_of_hope, and checks coloring dedupe |
-| 2 | Lock the writer to `gemma4:12b-it-q4_K_M`; add `PictureBookCraftTool`; two-step draft/structure; strict editorial gate (score >= 85) | `DONE` | Model-lock tests, craft-loop tests, JSON extraction tests, weak-text rejection tests |
+| 2 | Lock the writer to the approved Gemma 4 production model (currently `gemma4:31b-it-q4_K_M`); add `PictureBookCraftTool`; two-step draft/structure; strict editorial gate (score >= 85) | `DONE` | Model-lock tests, craft-loop tests, JSON extraction tests, weak-text rejection tests |
 | 3 | Real image pipeline, character/style reference sheet, seed/reference propagation, measured quality gate with retries | `DONE` | Token/reference propagation tests, ComfyUI payload tests, low-DPI/wrong-ratio/duplicate rejection tests, strict placeholder refusal |
 | 4 | Prepress: CMYK/ICC, TIC <= 240%, PDF/X-1a, vector barcode, KDP/IngramSpark geometry, upgraded preflight | `DONE` | Prepress tests, PDF/X OutputIntent test, barcode/ISBN test |
 | 5 | EPUB 3 fixed-layout, cover/interior images with alt text, EPUBCheck, screen PDF | `DONE` | EPUB 3 FXL structure/validator tests, optional EPUBCheck when installed, RGB screen PDF test |

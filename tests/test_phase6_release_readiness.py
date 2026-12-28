@@ -21,7 +21,8 @@ def test_ci_uses_unified_quality_gate_and_preserves_release_checks():
     assert '"-ll"' in verifier
     assert '"pip-audit"' in verifier
     assert "scripts/produce_full_book.py --demo --no-llm --out output/ci" in text
-    assert "scripts/verify_upload.py --path ." in text
+    assert '"repository completeness"' in verifier
+    assert '"scripts/verify_upload.py"' in verifier
     assert "ghostscript" in text
     assert "poppler-utils" in text
     assert "qpdf" in text
