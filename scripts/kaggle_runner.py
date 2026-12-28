@@ -760,7 +760,7 @@ def main() -> int:
             args.reference_repo.strip() or args.hf_diagnostics_repo.strip(),
             reference_fingerprint,
         )
-        if reference_slug not in [item.rsplit("/", 1)[-1] for item in args.extra_dataset]:
+        if approved_reference_dataset not in args.extra_dataset:
             args.extra_dataset.append(approved_reference_dataset)
 
     stage, kernel_id = _prepare_kernel(
