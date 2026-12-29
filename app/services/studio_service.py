@@ -1021,6 +1021,8 @@ class StudioService:
                 "--art-dir", str(project_dir / "art"),
                 "--out", str(project_dir / "scene_prompts.json"),
                 "--generate",
+                "--trim", str(book.get("trim_size", "US_6_X_9")),
+                "--max-retries", str(params.get("max_image_retries", 3)),
                 "--max-spreads", str(book.get("max_spreads", 2)),
                 "--reading-direction", str(book.get("reading_direction", "ltr")),
             ]
