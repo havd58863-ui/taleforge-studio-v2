@@ -542,6 +542,7 @@ class VisualReviewService:
                                 selected_meta = dict(selected_result.get("meta") or {})
                                 selected_meta["candidate_path"] = str(selected_candidate)
                                 selected_meta["selected_candidate"] = str(selected_candidate)
+                                selected_result["meta"] = selected_meta
                                 manifest_item["result"] = selected_result
 
         if manifest_path and manifest_payload.get("items"):
