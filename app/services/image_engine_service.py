@@ -945,6 +945,8 @@ class ImageEngineService:
         _, selected_attempt, selected_result, selected_quality, selected_path = max(
             passing_candidates, key=lambda candidate: candidate[0]
         )
+        selected_quality = dict(selected_quality)
+        selected_quality["metrics"] = dict(selected_quality.get("metrics") or {})
         final_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(selected_path, final_path)
         result_data = selected_result.to_dict()
