@@ -843,6 +843,7 @@ def test_generate_with_quality_fails_closed_after_all_four_candidates(tmp_path, 
 
     monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(reject_candidate))
     output = tmp_path / "page_002.png"
+    output.write_bytes(b"stale page art")
     with pytest.raises(QualityGateError) as exc:
         _ReferenceEngine().generate_with_quality(
             {"width_px": 1800, "height_px": 2700},
@@ -854,3 +855,4 @@ def test_generate_with_quality_fails_closed_after_all_four_candidates(tmp_path, 
     assert len(exc.value.attempts) == 4
     assert all(Path(item["path"]).is_file() for item in exc.value.attempts)
     assert not output.exists()
+    assert list((tmp_path / ".rejected" / "page_002").glob("stale_seed_9100_*.png"))
