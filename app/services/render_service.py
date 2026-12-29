@@ -287,6 +287,7 @@ class RenderService:
             bleed_mm=bleed_mm,
             safe_margin_mm=KDP_SAFE_MARGIN_MM,
             barcode_side=barcode_side,
+            reading_direction=direction,
         )
         total_w = spec.wrap_width_mm * mm
         total_h = spec.wrap_height_mm * mm
