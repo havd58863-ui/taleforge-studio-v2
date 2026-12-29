@@ -242,7 +242,12 @@ def test_tailscale_watchdog_and_colab_bootstrap_are_wired():
         result = subprocess.run(["bash", "-n", str(root / script)], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
     launcher = (root / "scripts/start_tailscale_ui.sh").read_text(encoding="utf-8")
+    watchdog = (root / "scripts/tailscale_watchdog.sh").read_text(encoding="utf-8")
     assert "tailscale_watchdog.sh" in launcher and "WATCHDOG" in launcher
+    for script in (launcher, watchdog):
+        assert "gunicorn" in script
+        assert "--workers 1" in script and "--threads 8" in script
+        assert "wsgi:app" in script
     bootstrap = (root / "scripts/colab_bootstrap.sh").read_text(encoding="utf-8")
     assert "--system-site-packages" in bootstrap
     assert "STUDIO_BACKUP_DIR" in bootstrap
