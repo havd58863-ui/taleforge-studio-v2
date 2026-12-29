@@ -97,7 +97,7 @@ def test_numeric_candidate_failure_requests_print_quality_recovery():
                 }
             ]
         },
-        {"items": [{"page": 3, "characters": ["Maya"], "shot_spec": {"shot_type": "wide"}}],
+        {"items": [{"page": 3, "characters": ["Maya"], "shot_spec": {"shot_type": "wide"}}]},
     )
 
     assert plan[3]["seed_offset"] >= 2003
