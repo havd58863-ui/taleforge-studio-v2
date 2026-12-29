@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -51,6 +52,34 @@ class VisualReviewService:
             return bool(value)
         return value
 
+    @staticmethod
+    def _character_names(value: Any) -> List[str]:
+        if isinstance(value, str):
+            values = [value]
+        elif isinstance(value, list):
+            values = value
+        else:
+            values = []
+        names: List[str] = []
+        seen = set()
+        for item in values:
+            name = str(item.get("name", "") if isinstance(item, dict) else item).strip()
+            key = name.casefold()
+            if name and key not in seen:
+                seen.add(key)
+                names.append(name)
+        return names
+
+    @staticmethod
+    def _ratio(value: Any) -> Optional[float]:
+        if isinstance(value, bool):
+            return None
+        try:
+            ratio = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return ratio if math.isfinite(ratio) and 0.0 <= ratio <= 1.0 else None
+
     def review_page(
         self,
         image_path: str | Path,
@@ -72,10 +101,15 @@ class VisualReviewService:
             "Inspect the IMAGE FIRST, before the text. Be strict but constructive. "
             "Return only a compact JSON object."
         )
+        expected_characters = self._character_names(
+            page.get("expected_characters") or page.get("characters")
+        )
         user = (
             f"PAGE: {page.get('page')}\n"
             f"TEXT: {page.get('text', '')}\n"
             f"SCENE: {page.get('scene', '')}\n"
+            f"EXPECTED CHARACTERS (exact visible cast): {', '.join(expected_characters)} "
+            f"(exactly {len(expected_characters)} characters)\n"
             f"PLANNED SHOT: {json.dumps(page.get('shot_spec') or {}, ensure_ascii=False)[:1400]}\n"
             f"ART DIRECTION: {json.dumps(prompt, ensure_ascii=False)[:1800]}\n"
             f"REQUIRED JSON SCHEMA: {json.dumps(REVIEW_SCHEMA, ensure_ascii=False)}\n"
@@ -83,7 +117,9 @@ class VisualReviewService:
             "wrong clothing, a missing story action, or a cluttered text quadrant. "
             "Compare the observed shot size and subject scale with PLANNED SHOT; "
             "a wide/medium page that becomes a portrait is a critical failure. "
-            "Use at most 1120 output tokens."
+            "character_count must exactly equal the expected visible cast; reject missing, "
+            "duplicated or extra story characters. Every required boolean in the schema must "
+            "be present and true for the page to pass. Use at most 1120 output tokens."
         )
         resolved_image = Path(image_path).resolve()
         image_bytes = resolved_image.read_bytes()
@@ -104,6 +140,61 @@ class VisualReviewService:
         ):
             if key in payload:
                 payload[key] = self._as_bool(payload[key])
+
+        defects = payload.get("defects") or []
+        if isinstance(defects, str):
+            defects = [defects]
+        else:
+            defects = [str(item) for item in defects]
+        passed = payload.get("passed") is True
+        if not passed:
+            defects.append("model did not affirm that the page passed")
+
+        required_checks = [
+            "identity_match", "anatomy_ok", "clothing_ok", "scene_match",
+            "text_area_clear", "focal_point_present", "style_match", "composition_ok",
+        ]
+        shot = page.get("shot_spec") or {}
+        shot_type = str(shot.get("shot_type", "") or "").strip().lower()
+        if shot_type != "close_up":
+            required_checks.append("environment_visible")
+        for key in required_checks:
+            if payload.get(key) is not True:
+                reason = "missing" if key not in payload else "failed"
+                defects.append(f"required visual check {key} {reason}")
+                passed = False
+
+        expected_count = len(expected_characters)
+        raw_count = payload.get("character_count")
+        if isinstance(raw_count, bool):
+            observed_count = None
+        elif isinstance(raw_count, int):
+            observed_count = raw_count
+        elif isinstance(raw_count, str) and raw_count.strip().isdigit():
+            observed_count = int(raw_count.strip())
+        else:
+            observed_count = None
+        if not expected_characters:
+            defects.append("expected character list missing from scene manifest")
+            passed = False
+        elif observed_count is None:
+            defects.append("character_count missing or invalid")
+            passed = False
+        elif observed_count != expected_count:
+            defects.append(
+                f"character_count mismatch: expected {expected_count}, observed {observed_count}"
+            )
+            passed = False
+
+        observed = str(payload.get("observed_shot_type", "") or "").strip().lower()
+        observed = observed.replace("-", "_")
+        allowed_shots = {"wide", "extreme_wide", "medium_full", "medium", "close_up"}
+        if observed not in allowed_shots:
+            defects.append("observed_shot_type missing or invalid")
+            passed = False
+        payload["expected_characters"] = expected_characters
+        payload["expected_character_count"] = expected_count
+        payload["observed_character_count"] = observed_count
         payload["page"] = int(page.get("page", 0) or 0)
         payload["image"] = str(resolved_image)
         payload["image_sha256"] = hashlib.sha256(image_bytes).hexdigest()
@@ -126,32 +217,32 @@ class VisualReviewService:
                 f"shot mismatch: planned {shot_type}, observed {observed}"
             )
         if shot_type and shot_type != "close_up":
-            try:
-                face_ratio = float(payload.get("face_area_ratio", 0) or 0)
-            except (TypeError, ValueError):
-                face_ratio = 0.0
-            limit = float(shot.get("subject_scale_target", 0.35) or 0.35)
-            if face_ratio > max(0.35, limit + 0.18):
-                payload["passed"] = False
-                payload.setdefault("defects", []).append(
+            face_ratio = self._ratio(payload.get("face_area_ratio"))
+            subject_ratio = self._ratio(payload.get("subject_area_ratio"))
+            target = float(shot.get("subject_scale_target", 0.16) or 0.16)
+            max_face_ratio = max(0.30, target + 0.14)
+            if face_ratio is None:
+                defects.append("face_area_ratio missing or invalid")
+                passed = False
+            elif face_ratio > max_face_ratio:
+                defects.append(
                     f"portrait guard: face fills {face_ratio:.0%} of a {shot_type} frame"
                 )
-            if payload.get("environment_visible") is False:
-                payload["passed"] = False
-                payload.setdefault("defects", []).append(
-                    "portrait guard: environment/action is not readable"
+                passed = False
+            if subject_ratio is None:
+                defects.append("subject_area_ratio missing or invalid")
+                passed = False
+            elif subject_ratio > max(0.45, target + 0.25):
+                defects.append(
+                    f"subject too dominant: subject_area_ratio {subject_ratio:.3f}"
                 )
-            if payload.get("focal_point_present") is False:
-                payload["passed"] = False
-                payload.setdefault("defects", []).append("planned focal point is missing")
-        if payload.get("style_match") is False:
-            payload["passed"] = False
-            payload.setdefault("defects", []).append("visual style drifts from the style bible")
-        if payload.get("composition_ok") is False:
-            payload["passed"] = False
-            payload.setdefault("defects", []).append("composition does not follow the shot plan")
-        if not isinstance(payload.get("defects"), list):
-            payload["defects"] = [str(payload.get("defects"))] if payload.get("defects") else []
+                passed = False
+        if payload.get("style_match") is not True:
+            passed = False
+        if payload.get("composition_ok") is not True:
+            passed = False
+        payload["defects"] = list(dict.fromkeys(defects))
+        payload["passed"] = bool(passed)
         return payload
 
     @staticmethod
@@ -240,6 +331,12 @@ class VisualReviewService:
                     **(page or {}),
                     "shot_spec": item.get("shot_spec") or (page or {}).get("shot_spec") or {},
                     "scene": (page or {}).get("scene") or item.get("summary") or "",
+                    "expected_characters": (
+                        item.get("characters")
+                        or (page or {}).get("expected_characters")
+                        or (page or {}).get("characters")
+                        or []
+                    ),
                 }
                 reviews.append(self.review_page(
                     image, review_page, item.get("spec") or page.get("art_direction")
