@@ -255,6 +255,22 @@ class SceneQualityService:
                 )
                 append_text(repair, "reason", "protect the reserved text area")
 
+            if "quality" in defects or "candidate" in defects:
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    "crisp, clean, high-resolution print-ready storybook illustration, "
+                    "correct full-bleed page geometry and clear focal action",
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "low resolution, blur, pixelation, compression artifacts, "
+                    "duplicate image, incorrect aspect ratio",
+                )
+                repair["seed_offset"] = max(int(repair.get("seed_offset") or 0), 2003)
+                append_text(repair, "reason", "recover print-quality image output")
+
             if "close" in defects and planned == "close_up":
                 repair["shot_type"] = "close_up"
                 append_text(
