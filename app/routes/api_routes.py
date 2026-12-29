@@ -93,11 +93,19 @@ def _resolve_api_path(
         if not candidate.is_file():
             raise ValueError(f"{field}_not_found")
     elif directory:
-        candidate.mkdir(parents=True, exist_ok=True)
+        if candidate.exists() and not candidate.is_dir():
+            raise ValueError(f"invalid_{field}")
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ValueError(f"invalid_{field}") from exc
     else:
         if candidate.exists() and not candidate.is_file():
             raise ValueError(f"invalid_{field}")
-        candidate.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ValueError(f"invalid_{field}") from exc
     return str(candidate)
 
 
@@ -139,14 +147,17 @@ def _safe_api_path_list(
             resolved.append(None)
             continue
         if isinstance(value, dict):
-            item = dict(value)
-            path_key = next((key for key in ("path", "image", "file") if item.get(key)), None)
-            if path_key is None:
-                raise ValueError(f"invalid_{field}_{index}")
-            item[path_key] = _resolve_api_path(
-                item[path_key], root_name, f"{field}_{index}", must_exist=True
+            path_value = next(
+                (value[key] for key in ("path", "image", "file") if value.get(key)),
+                None,
             )
-            resolved.append(item)
+            if path_value is None:
+                raise ValueError(f"invalid_{field}_{index}")
+            resolved.append(
+                _resolve_api_path(
+                    path_value, root_name, f"{field}_{index}", must_exist=True
+                )
+            )
         else:
             resolved.append(
                 _resolve_api_path(value, root_name, f"{field}_{index}", must_exist=True)
