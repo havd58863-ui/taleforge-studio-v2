@@ -43,7 +43,7 @@ GATE_KEYS = (
 class PublicationGateService:
     def __init__(
         self,
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         page_count: int = 32,
         min_dpi: float = 300.0,
         min_similarity: float = 0.55,
