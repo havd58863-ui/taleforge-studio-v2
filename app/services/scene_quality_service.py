@@ -43,20 +43,41 @@ class SceneQualityService:
             for item in (manifest or {}).get("items") or []
             if item.get("page")
         }
+        book_pages = {
+            int(page.get("page") or index + 1): page
+            for index, page in enumerate((book or {}).get("pages") or [])
+        }
         pages: Dict[int, Dict[str, Any]] = {}
+
+        def append_text(repair: Dict[str, Any], key: str, value: str) -> None:
+            value = str(value or "").strip(" ;")
+            if not value:
+                return
+            existing = str(repair.get(key) or "").strip(" ;")
+            if value not in existing:
+                repair[key] = f"{existing}; {value}".strip(" ;")
+
         for failure in review.get("failures") or []:
-            page = int(failure.get("page") or 0)
-            if not page:
+            failed_page = int(failure.get("page") or 0)
+            if not failed_page:
                 continue
-            item = items.get(page) or {}
-            shot = item.get("shot_spec") or failure.get("shot_spec") or {}
+            failed_item = items.get(failed_page) or {}
+            anchor_page = int(failed_item.get("reuse_page") or failed_page)
+            item = items.get(anchor_page) or failed_item
+            shot = item.get("shot_spec") or failed_item.get("shot_spec") or failure.get("shot_spec") or {}
             planned = str(shot.get("shot_type") or "wide")
             observed = str(failure.get("observed_shot_type") or "").lower()
-            defects = " ".join(str(item) for item in failure.get("defects") or []).lower()
-            repair: Dict[str, Any] = {
-                "reason": "visual review",
-                "defects": failure.get("defects") or [],
-            }
+            defects_list = [str(value) for value in failure.get("defects") or []]
+            defects = " ".join(defects_list).lower()
+            repair = pages.setdefault(
+                anchor_page,
+                {
+                    "reason": "visual review",
+                    "defects": [],
+                    "seed_offset": 1709,
+                },
+            )
+            repair["defects"] = list(dict.fromkeys(repair["defects"] + defects_list))
 
             portrait_failure = (
                 "portrait" in defects or "shot mismatch" in defects
@@ -71,25 +92,32 @@ class SceneQualityService:
                         "wide": 0.14, "extreme_wide": 0.08,
                         "medium_full": 0.28, "medium": 0.36, "close_up": 0.58,
                     }.get(wider, 0.16),
-                    "prompt_extra": (
-                        "full environment visible, figures small, action readable, "
-                        "deep foreground-midground-background, no portrait"
-                    ),
-                    "negative_extra": (
-                        "portrait, headshot, face filling the frame, studio background, "
-                        "camera-facing posed character"
-                    ),
-                    "avoid": ["portrait", "headshot", "full-frame face"],
                     "seed_offset": 311,
-                    "reason": "portrait/shot mismatch: pull the camera back and restore the place",
                 })
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    "full environment visible, figures small, action readable, "
+                    "deep foreground-midground-background, no portrait",
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "portrait, headshot, face filling the frame, studio background, "
+                    "camera-facing posed character",
+                )
+                append_text(repair, "reason", "pull the camera back and restore the place")
+
             if "focal point" in defects or "missing" in defects or "action" in defects:
                 focal = str(shot.get("focal_point") or "")
-                repair["prompt_extra"] = (
-                    f"{repair.get('prompt_extra', '')}; clearly show {focal or 'the planned action'}"
-                ).strip("; ")
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    f"clearly show {focal or 'the planned action'}",
+                )
                 repair.setdefault("seed_offset", 733)
-                repair["reason"] = repair.get("reason", "") + "; restore the planned focal action"
+                append_text(repair, "reason", "restore the planned focal action")
+
             if "style" in defects or "palette" in defects or "medium" in defects:
                 style_clause = ""
                 if book:
@@ -98,31 +126,117 @@ class SceneQualityService:
                         or ((book.get("brief") or {}).get("style_bible") or {}).get("prompt_clause")
                         or ""
                     )
-                repair["prompt_extra"] = (
-                    f"{repair.get('prompt_extra', '')}; {style_clause or 'same storybook medium and palette'}"
-                ).strip("; ")
-                repair["negative_extra"] = (
-                    f"{repair.get('negative_extra', '')}; photoreal, glossy 3d, plastic skin, "
-                    "beauty-filter face, stock illustration"
-                ).strip("; ")
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    style_clause or "same storybook medium and palette",
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "photoreal, glossy 3d, plastic skin, beauty-filter face, stock illustration",
+                )
+                append_text(repair, "reason", "restore the approved visual style")
+
             if "anatomy" in defects or "finger" in defects or "limb" in defects or "face" in defects:
-                repair["negative_extra"] = (
-                    f"{repair.get('negative_extra', '')}; extra fingers, extra limbs, deformed hands, "
-                    "broken anatomy, distorted face, duplicate character"
-                ).strip("; ")
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "extra fingers, extra limbs, deformed hands, broken anatomy, "
+                    "distorted face, duplicate character",
+                )
                 repair.setdefault("seed_offset", 977)
+                append_text(repair, "reason", "repair anatomy and facial structure")
+
+            if (
+                "character_count" in defects
+                or "extra character" in defects
+                or "duplicate character" in defects
+            ):
+                names = item.get("characters") or failed_item.get("characters") or failure.get("expected_characters") or []
+                if isinstance(names, str):
+                    names = [names]
+                names = [str(value.get("name", "") if isinstance(value, dict) else value).strip()
+                         for value in names]
+                names = [name for name in names if name]
+                cast_clause = (
+                    f"show exactly {len(names)} story characters: {', '.join(names)}; "
+                    "no additional people or story animals"
+                    if names
+                    else "show only the planned story characters; no additional people or figures"
+                )
+                append_text(repair, "prompt_extra", cast_clause)
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "extra characters, duplicate people, background people, additional faces",
+                )
+                repair["expected_characters"] = names
+                repair["seed_offset"] = max(int(repair.get("seed_offset") or 0), 1201)
+                append_text(repair, "reason", "match the exact planned character count")
+
+            if "identity" in defects:
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    "match the approved character reference sheet exactly; preserve face, "
+                    "hair, age, body proportions and signature features",
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "wrong identity, altered face, different hairstyle, changed age, "
+                    "different body proportions",
+                )
+                repair["seed_offset"] = max(int(repair.get("seed_offset") or 0), 1409)
+                append_text(repair, "reason", "restore character identity")
+
+            if "clothing" in defects:
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    "preserve each character's approved clothing, colours and props exactly",
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "wrong outfit, costume change, missing signature clothing, altered props",
+                )
+                repair["seed_offset"] = max(int(repair.get("seed_offset") or 0), 1601)
+                append_text(repair, "reason", "restore clothing and prop continuity")
+
+            if "scene" in defects:
+                page_data = book_pages.get(failed_page) or book_pages.get(anchor_page) or {}
+                scene_text = str(
+                    page_data.get("scene") or page_data.get("text") or shot.get("focal_point") or ""
+                ).strip()
+                if scene_text:
+                    append_text(repair, "prompt_extra", f"depict this exact scene and action: {scene_text}")
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "unrelated scenery, missing story action, substituted location or event",
+                )
+                repair["seed_offset"] = max(int(repair.get("seed_offset") or 0), 1801)
+                append_text(repair, "reason", "restore the planned story scene")
+
             if "text" in defects or "clutter" in defects:
-                repair["negative_extra"] = (
-                    f"{repair.get('negative_extra', '')}; busy pattern in the text quadrant, "
-                    "clutter behind the text panel, high-contrast detail in the quiet zone"
-                ).strip("; ")
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "busy pattern in the text quadrant, clutter behind the text panel, "
+                    "high-contrast detail in the quiet zone",
+                )
+                append_text(repair, "reason", "protect the reserved text area")
+
             if "close" in defects and planned == "close_up":
                 repair["shot_type"] = "close_up"
-                repair["prompt_extra"] = (
-                    f"{repair.get('prompt_extra', '')}; face and shoulders fill the frame, "
-                    "expressive eyes, shallow depth"
-                ).strip("; ")
-            pages[page] = repair
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    "face and shoulders fill the frame, expressive eyes, shallow depth",
+                )
+
         return pages
 
     @staticmethod
