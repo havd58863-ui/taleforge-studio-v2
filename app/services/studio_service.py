@@ -1287,6 +1287,8 @@ class StudioService:
                 "--art-dir", str(project_dir / "art"),
                 "--out", str(review_path),
                 "--scene-manifest", str(project_dir / "scene_prompts.json"),
+                "--reference-manifest", str(project_dir / "references" / "reference_manifest.json"),
+                "--repair-rounds", "1",
             ]
             code = self._run_command(command, logger, root)
             if code != 0 or not review_path.exists():
