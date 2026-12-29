@@ -424,3 +424,12 @@ def test_market_dataset_is_not_misrepresented_as_high_confidence_live_demand(tmp
     assert result["basis"] == "dataset"
     assert result["confidence"] == "medium"
     assert any("not a live Amazon" in item for item in result["evidence"])
+
+
+def test_full_auto_visual_review_receives_approved_reference_manifest_and_repair_budget():
+    source = (
+        Path(__file__).resolve().parents[1] / "app" / "services" / "studio_service.py"
+    ).read_text(encoding="utf-8")
+
+    assert '"--reference-manifest", str(project_dir / "references" / "reference_manifest.json")' in source
+    assert '"--repair-rounds", "1"' in source
