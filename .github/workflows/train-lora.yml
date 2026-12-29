@@ -60,7 +60,7 @@ jobs:
             exit 1
           fi
           if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            echo "::notice::using ${KAGGLE_USERNAME}/taleforge-secrets for kernel-side LoRA upload"
+            echo "::notice::the runner resolves the private taleforge-secrets dataset from the authenticated Kaggle account"
           fi
 
       - name: Download approved character references
@@ -96,11 +96,6 @@ jobs:
 
       - name: Push code dataset and launch Kaggle training (no wait)
         run: |
-          if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            TALEFORGE_KAGGLE_SECRETS_DATASET="${KAGGLE_USERNAME}/taleforge-secrets"
-          fi
           args=(--job train-lora --gpu --no-wait)
-          if [ -n "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            args+=(--secrets-dataset "$TALEFORGE_KAGGLE_SECRETS_DATASET")
-          fi
+          args+=(--secrets-dataset "${TALEFORGE_KAGGLE_SECRETS_DATASET:-auto}")
           python scripts/kaggle_runner.py "${args[@]}"
