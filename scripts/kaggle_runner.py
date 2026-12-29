@@ -28,7 +28,7 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from hf_revision import resolve_hf_revision
+from hf_revision import resolve_hf_revision  # noqa: E402
 DEFAULT_JOB = "full-auto"
 INCLUDE_TOP = {
     "app",
