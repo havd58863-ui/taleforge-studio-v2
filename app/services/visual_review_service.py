@@ -146,6 +146,7 @@ class VisualReviewService:
             defects = [defects]
         else:
             defects = [str(item) for item in defects]
+        payload["defects"] = defects
         passed = payload.get("passed") is True
         if not passed:
             defects.append("model did not affirm that the page passed")
