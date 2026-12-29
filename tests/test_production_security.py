@@ -193,6 +193,14 @@ def test_quality_service_resolves_relative_images_only_inside_the_trusted_root(t
             allowed_root=str(root),
         )
 
+    backslash_name = root / "single\\slash.png"
+    Image.new("RGB", (64, 96), (120, 80, 40)).save(backslash_name)
+    with pytest.raises(ValueError, match="invalid_image_path"):
+        QualityService.evaluate_image_from_root(
+            "single\\slash.png",
+            allowed_root=str(root),
+        )
+
     (root / "escape.png").symlink_to(outside)
     with pytest.raises(ValueError, match="invalid_image_path"):
         QualityService.evaluate_image_from_root(
