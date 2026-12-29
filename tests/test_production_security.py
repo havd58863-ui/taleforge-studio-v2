@@ -199,3 +199,27 @@ def test_quality_service_resolves_relative_images_only_inside_the_trusted_root(t
             "escape.png",
             allowed_root=str(root),
         )
+
+
+
+def test_production_internal_error_response_does_not_leak_exception_details(tmp_path):
+    class AppConfig(ProductionTestConfig):
+        STUDIO_DIR = str(tmp_path / "studio")
+        STUDIO_JOB_DIR = str(tmp_path / "jobs")
+        OUTPUT_DIR = str(tmp_path / "output")
+
+    app = create_app(AppConfig)
+
+    def trigger_internal_error():
+        raise RuntimeError("private filesystem path: /srv/taleforge/private")
+
+    app.add_url_rule(
+        "/test/internal-error",
+        endpoint="test_internal_error",
+        view_func=trigger_internal_error,
+    )
+    response = app.test_client().get("/test/internal-error")
+
+    assert response.status_code == 500
+    assert response.get_json()["message"] == "An unexpected error occurred"
+    assert "/srv/taleforge/private" not in response.get_data(as_text=True)
