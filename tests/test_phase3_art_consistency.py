@@ -793,8 +793,6 @@ def test_character_reference_prompt_requests_soft_studio_lighting():
 def test_generate_with_quality_produces_four_candidates_and_selects_best_passing_score(
     tmp_path, monkeypatch
 ):
-    generated = []
-
     def fake_quality(image_path, **kwargs):
         path = Path(image_path)
         seed = int(path.stem.rsplit("_seed_", 1)[1])
