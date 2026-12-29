@@ -273,3 +273,36 @@ def test_review_book_checks_candidates_until_first_visual_pass_and_selects_it(tm
     assert result["pages"][0]["selected_candidate"] == str(candidate_two)
     assert result["pages"][0]["candidate_count_reviewed"] == 2
     assert updated_manifest["items"][0]["selected_candidate"] == str(candidate_two)
+
+
+
+def test_review_book_fails_closed_when_all_numeric_candidates_were_rejected(tmp_path):
+    art_dir = tmp_path / "art"
+    art_dir.mkdir()
+    _image(art_dir / "page_001.png")
+    manifest = {
+        "items": [
+            {
+                "page": 1,
+                "filename": "page_001.png",
+                "characters": ["Maya"],
+                "shot_spec": {"shot_type": "wide"},
+                "attempts": [
+                    {"attempt": 1, "path": "/missing/candidate_01.png", "passed": False},
+                    {"attempt": 2, "path": "/missing/candidate_02.png", "passed": False},
+                ],
+            }
+        ]
+    }
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    llm = _FakeVisionLLM(_valid_payload())
+    result = VisualReviewService(llm=llm).review_book(
+        {"pages": [{"page": 1, "scene": "Maya crosses the bridge"}]},
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    assert result["passed"] is False
+    assert llm.calls == 0
+    assert "no numeric quality-passing image candidate is available" in result["failures"][0]["defects"]
