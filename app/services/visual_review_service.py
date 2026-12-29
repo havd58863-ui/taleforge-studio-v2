@@ -212,6 +212,7 @@ class VisualReviewService:
             "close_up": {"close_up", "medium"},
         }
         if shot_type and observed and observed not in compatible.get(shot_type, {shot_type}):
+            passed = False
             payload["passed"] = False
             payload.setdefault("defects", []).append(
                 f"shot mismatch: planned {shot_type}, observed {observed}"
