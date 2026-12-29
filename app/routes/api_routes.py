@@ -52,6 +52,107 @@ def _out_dir() -> Path:
     return path
 
 
+_API_PATH_ROOTS = {
+    "output": "OUTPUT_DIR",
+    "studio": "STUDIO_DIR",
+    "private": "PRIVATE_DATA_DIR",
+    "generated": "GENERATED_DIR",
+    "references": "REFERENCE_DIR",
+}
+
+
+def _resolve_api_path(
+    value: Any,
+    root_name: str,
+    field: str,
+    *,
+    must_exist: bool,
+    directory: bool = False,
+) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, (str, Path)):
+        raise ValueError(f"invalid_{field}")
+    root_key = _API_PATH_ROOTS.get(root_name)
+    root_value = current_app.config.get(root_key) if root_key else None
+    if not root_value:
+        raise ValueError(f"invalid_{field}_root")
+    try:
+        raw_path = Path(str(value)).expanduser()
+        if ".." in raw_path.parts:
+            raise ValueError(f"invalid_{field}")
+        root = Path(root_value).expanduser().resolve()
+        candidate = (raw_path if raw_path.is_absolute() else root / raw_path).resolve()
+        candidate.relative_to(root)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError(f"invalid_{field}") from exc
+    if candidate == root:
+        raise ValueError(f"invalid_{field}")
+    if must_exist:
+        if not candidate.is_file():
+            raise ValueError(f"{field}_not_found")
+    elif directory:
+        candidate.mkdir(parents=True, exist_ok=True)
+    else:
+        if candidate.exists() and not candidate.is_file():
+            raise ValueError(f"invalid_{field}")
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+    return str(candidate)
+
+
+def _safe_api_path(
+    payload: dict,
+    field: str,
+    *,
+    root_field: str,
+    default_root: str = "output",
+    must_exist: bool,
+    default: Any = None,
+    directory: bool = False,
+) -> str | None:
+    return _resolve_api_path(
+        payload.get(field, default),
+        str(payload.get(root_field, default_root)),
+        field,
+        must_exist=must_exist,
+        directory=directory,
+    )
+
+
+def _safe_api_path_list(
+    payload: dict,
+    field: str,
+    *,
+    root_field: str,
+    default_root: str = "output",
+) -> list | None:
+    values = payload.get(field)
+    if values is None:
+        return None
+    if not isinstance(values, list):
+        raise ValueError(f"invalid_{field}")
+    root_name = str(payload.get(root_field, default_root))
+    resolved = []
+    for index, value in enumerate(values):
+        if value is None:
+            resolved.append(None)
+            continue
+        if isinstance(value, dict):
+            item = dict(value)
+            path_key = next((key for key in ("path", "image", "file") if item.get(key)), None)
+            if path_key is None:
+                raise ValueError(f"invalid_{field}_{index}")
+            item[path_key] = _resolve_api_path(
+                item[path_key], root_name, f"{field}_{index}", must_exist=True
+            )
+            resolved.append(item)
+        else:
+            resolved.append(
+                _resolve_api_path(value, root_name, f"{field}_{index}", must_exist=True)
+            )
+    return resolved
+
+
 # ---------- health ----------
 @api_bp.route("/health")
 def health():
