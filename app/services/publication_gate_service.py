@@ -427,6 +427,44 @@ class PublicationGateService:
         )
         if not checks["story_page_coverage"]:
             notes.append("art manifest must prove that every required story page has a real image")
+
+        strict_mode = strict_production_enabled()
+        direction = str((art_manifest_data or {}).get("reading_direction") or "ltr").lower()
+        geometry_metadata_ok = True
+        for index, image_entry in enumerate(story_images, start=1):
+            if not isinstance(image_entry, dict):
+                if strict_mode:
+                    geometry_metadata_ok = False
+                    break
+                continue
+            page_number = image_entry.get("page")
+            physical_page = image_entry.get("physical_page")
+            if type(page_number) is not int or page_number != index:
+                geometry_metadata_ok = False
+                break
+            if type(physical_page) is not int or physical_page < 1:
+                geometry_metadata_ok = False
+                break
+            if image_entry.get("wide") is True:
+                if image_entry.get("gutter_side") != "center":
+                    geometry_metadata_ok = False
+                    break
+            else:
+                odd_page = physical_page % 2 == 1
+                expected_outer = "left" if odd_page == (direction == "rtl") else "right"
+                expected_gutter = "left" if expected_outer == "right" else "right"
+                if (
+                    image_entry.get("outer_side") != expected_outer
+                    or image_entry.get("gutter_side") != expected_gutter
+                ):
+                    geometry_metadata_ok = False
+                    break
+        checks["page_geometry_metadata"] = geometry_metadata_ok
+        if not geometry_metadata_ok:
+            notes.append(
+                "page art must carry valid physical-page, outside-edge and gutter metadata"
+            )
+
         cover_manifest = (art_manifest_data or {}).get("covers") or {}
 
         def cover_file_exists(side: str) -> bool:
@@ -586,7 +624,6 @@ class PublicationGateService:
         if not checks["scene_alignment"]:
             notes.append("scene/text alignment must pass before publication")
 
-        strict_mode = strict_production_enabled()
         checks["strict_production"] = bool(demo or strict_mode)
         if not checks["strict_production"]:
             notes.append("non-demo publication requires STRICT_PRODUCTION or APP_ENV=production")
