@@ -124,3 +124,12 @@ def test_export_service_sanitizes_product_names_and_contains_sources(tmp_path):
     assert (target / "interior.pdf").is_file()
     with pytest.raises(ValueError, match="source must remain inside"):
         service.create_bundle("safe", [str(tmp_path / "outside.pdf")])
+
+
+def test_prompt_compilation_rejects_external_reference_image_paths(tmp_path):
+    app = _test_app(tmp_path)
+    response = app.test_client().post(
+        "/api/prompts/compile",
+        json={"scene": {"summary": "A lantern in a forest"}, "reference_image_path": "../../etc/passwd"},
+    )
+    assert response.status_code == 400
