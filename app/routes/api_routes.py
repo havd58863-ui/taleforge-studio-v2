@@ -421,18 +421,25 @@ def prompts_compile():
     scene = payload.get("scene")
     if not scene:
         return jsonify({"error": "scene_required"}), 400
-    compiled = ImagePromptCompiler().compile(
-        scene,
-        payload.get("style_bible"),
-        payload.get("characters"),
-        engine=payload.get("engine", "sdxl"),
-        width_px=int(payload.get("width_px", 1871)),
-        height_px=int(payload.get("height_px", 2771)),
-        reference_image_path=payload.get("reference_image_path"),
-        seed=payload.get("seed"),
-        identity_method=payload.get("identity_method", "auto"),
-        reference_strength=float(payload.get("reference_strength", 0.75)),
-    )
+    try:
+        reference_image_path = _safe_api_path(
+            payload, "reference_image_path", root_field="reference_root",
+            default_root="references", must_exist=True,
+        )
+        compiled = ImagePromptCompiler().compile(
+            scene,
+            payload.get("style_bible"),
+            payload.get("characters"),
+            engine=payload.get("engine", "sdxl"),
+            width_px=int(payload.get("width_px", 1871)),
+            height_px=int(payload.get("height_px", 2771)),
+            reference_image_path=reference_image_path,
+            seed=payload.get("seed"),
+            identity_method=payload.get("identity_method", "auto"),
+            reference_strength=float(payload.get("reference_strength", 0.75)),
+        )
+    except ValueError:
+        return jsonify({"error": "invalid_reference_image_path"}), 400
     return jsonify(compiled.to_dict())
 
 
@@ -514,14 +521,17 @@ def print_prepare():
 def render_cover():
     payload = _payload()
     service = RenderService(_out_dir())
-    path = service.render_cover_pdf(
-        payload.get("title", "Luna and the Lantern Forest"),
-        payload.get("subtitle", "A story of courage and friendship"),
-        payload.get("author", ""),
-        output_name=payload.get("output_name", "cover_output.pdf"),
-        trim_size=payload.get("trim_size", "US_6_X_9"),
-        include_guides=bool(payload.get("guides", False)),
-    )
+    try:
+        path = service.render_cover_pdf(
+            payload.get("title", "Luna and the Lantern Forest"),
+            payload.get("subtitle", "A story of courage and friendship"),
+            payload.get("author", ""),
+            output_name=payload.get("output_name", "cover_output.pdf"),
+            trim_size=payload.get("trim_size", "US_6_X_9"),
+            include_guides=bool(payload.get("guides", False)),
+        )
+    except ValueError:
+        return jsonify({"error": "invalid_output_name"}), 400
     return jsonify({"path": path, "exists": Path(path).exists()})
 
 
@@ -540,14 +550,17 @@ def render_story():
         )
     except ValueError:
         return jsonify({"error": "invalid_page_image_path"}), 400
-    path = service.render_story_pdf(
-        pages,
-        output_name=payload.get("output_name", "storybook.pdf"),
-        title=payload.get("title", "Luna and the Lantern Forest"),
-        trim_size=payload.get("trim_size", "US_6_X_9"),
-        page_images=page_images,
-        include_guides=bool(payload.get("guides", False)),
-    )
+    try:
+        path = service.render_story_pdf(
+            pages,
+            output_name=payload.get("output_name", "storybook.pdf"),
+            title=payload.get("title", "Luna and the Lantern Forest"),
+            trim_size=payload.get("trim_size", "US_6_X_9"),
+            page_images=page_images,
+            include_guides=bool(payload.get("guides", False)),
+        )
+    except ValueError:
+        return jsonify({"error": "invalid_output_name"}), 400
     return jsonify({"path": path, "pages": len(pages)})
 
 
@@ -555,19 +568,22 @@ def render_story():
 def render_wrap_cover():
     payload = _payload()
     service = RenderService(_out_dir())
-    result = service.render_wrap_cover_pdf(
-        title=payload.get("title", "Luna and the Lantern Forest"),
-        subtitle=payload.get("subtitle", "A story of courage and friendship"),
-        author=payload.get("author", "TaleForge Studio"),
-        back_blurb=payload.get("back_blurb", ""),
-        page_count=int(payload.get("page_count", 32)),
-        trim_size=payload.get("trim_size", "US_6_X_9"),
-        paper=payload.get("paper", "white"),
-        output_name=payload.get("output_name", "cover_wrap.pdf"),
-        crop_marks=bool(payload.get("crop_marks", True)),
-        include_guides=bool(payload.get("guides", False)),
-        language=payload.get("language", "en"),
-    )
+    try:
+        result = service.render_wrap_cover_pdf(
+            title=payload.get("title", "Luna and the Lantern Forest"),
+            subtitle=payload.get("subtitle", "A story of courage and friendship"),
+            author=payload.get("author", "TaleForge Studio"),
+            back_blurb=payload.get("back_blurb", ""),
+            page_count=int(payload.get("page_count", 32)),
+            trim_size=payload.get("trim_size", "US_6_X_9"),
+            paper=payload.get("paper", "white"),
+            output_name=payload.get("output_name", "cover_wrap.pdf"),
+            crop_marks=bool(payload.get("crop_marks", True)),
+            include_guides=bool(payload.get("guides", False)),
+            language=payload.get("language", "en"),
+        )
+    except ValueError:
+        return jsonify({"error": "invalid_output_name"}), 400
     return jsonify(result)
 
 
