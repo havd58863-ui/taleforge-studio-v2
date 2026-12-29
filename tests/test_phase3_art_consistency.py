@@ -788,3 +788,43 @@ def test_character_reference_prompt_requests_soft_studio_lighting():
         assert "soft" in prompt.positive and "diffused" in prompt.positive
         assert "plain seamless light grey background" in prompt.positive
         assert "crushed shadows" in prompt.negative
+
+
+def test_generate_with_quality_produces_four_candidates_and_selects_best_passing_score(
+    tmp_path, monkeypatch
+):
+    generated = []
+
+    def fake_quality(image_path, **kwargs):
+        path = Path(image_path)
+        seed = int(path.stem.rsplit("_seed_", 1)[1])
+        return {
+            "file": str(path),
+            "passed": True,
+            "score": {"overall": float(seed)},
+            "gate": {"resolution_ok": True, "print_score_ok": True},
+            "metrics": {"content_hash": f"candidate-{seed}"},
+            "notes": [],
+        }
+
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(fake_quality))
+    engine = _ReferenceEngine()
+    output = tmp_path / "page_001.png"
+    result = engine.generate_with_quality(
+        {"width_px": 1800, "height_px": 2700, "positive": "storybook scene"},
+        str(output),
+        seed=9000,
+        page_mm=(152.4, 228.6),
+        target_dpi=300,
+        expected_aspect=1800 / 2700,
+        max_retries=3,
+    )
+
+    assert result["candidate_count"] == 4
+    assert len(result["attempts"]) == 4
+    assert result["result"]["seed"] == 9003
+    assert result["result"]["path"] == str(output)
+    assert result["selected_candidate"].endswith("candidate_04_seed_9003.png")
+    assert sum(1 for attempt in result["attempts"] if attempt["selected"]) == 1
+    assert output.is_file()
+    assert all(Path(attempt["path"]).is_file() for attempt in result["attempts"])
