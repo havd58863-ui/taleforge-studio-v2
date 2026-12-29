@@ -828,15 +828,38 @@ def images_fit():
         return jsonify({"error": "invalid_image_path"}), 400
     if not source:
         return jsonify({"error": "source_image_not_found"}), 400
+    outer_side = str(payload.get("outer_side", "right") or "right").strip().lower()
+    if outer_side not in {"left", "right", "all"}:
+        return jsonify({"error": "invalid_outer_side"}), 400
+    try:
+        page_width_mm = float(payload.get("page_width_mm", 215.9))
+        page_height_mm = float(payload.get("page_height_mm", 215.9))
+        bleed_mm = float(payload.get("bleed_mm", KDP_BLEED_MM))
+        safe_margin_mm = float(payload.get("safe_margin_mm", 12.0))
+        dpi = int(payload.get("dpi", 300))
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid_print_geometry"}), 400
+    if (
+        page_width_mm <= 0
+        or page_height_mm <= 0
+        or not 0 <= bleed_mm <= 10
+        or not 0 <= safe_margin_mm <= 50
+        or not 72 <= dpi <= 1200
+    ):
+        return jsonify({"error": "invalid_print_geometry"}), 400
+    bleed_left_mm = bleed_mm if outer_side in {"left", "all"} else 0.0
+    bleed_right_mm = bleed_mm if outer_side in {"right", "all"} else 0.0
     path = ImageFitService.fit_to_page(
         source,
         output_image or str(_out_dir() / "page_fitted.png"),
-        float(payload.get("page_width_mm", 215.9)),
-        float(payload.get("page_height_mm", 215.9)),
-        float(payload.get("bleed_mm", KDP_BLEED_MM)),
-        float(payload.get("safe_margin_mm", 12.0)),
-        int(payload.get("dpi", 300)),
-        payload.get("mode", "cover"),
+        page_width_mm=page_width_mm,
+        page_height_mm=page_height_mm,
+        bleed_mm=bleed_mm,
+        safe_margin_mm=safe_margin_mm,
+        dpi=dpi,
+        mode=payload.get("mode", "cover"),
+        bleed_left_mm=bleed_left_mm,
+        bleed_right_mm=bleed_right_mm,
     )
     return jsonify({"path": path, "resolution": ImageFitService.check_print_resolution(path)})
 
