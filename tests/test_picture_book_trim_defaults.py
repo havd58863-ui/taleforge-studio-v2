@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.services.art_pipeline_service import ArtPipelineService
 from app.services.page_layout_service import (
     DEFAULT_TRIM,
     KDP_BLEED_MM,
@@ -12,10 +13,20 @@ from app.services.studio_service import StudioService
 
 def test_default_picture_book_trim_is_kdp_square_with_exact_bleed():
     assert DEFAULT_TRIM == "US_8_5_X_8_5"
-    layout = PageLayoutService.build_layout(page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
-    assert layout.trim_w_mm == 215.9
-    assert layout.trim_h_mm == 215.9
-    assert layout.bleed_mm == KDP_BLEED_MM == 3.175
+    right = PageLayoutService.build_interior_layout(
+        DEFAULT_TRIM, side="right", page_type="full_bleed", bleed_mm=KDP_BLEED_MM
+    )
+    left = PageLayoutService.build_interior_layout(
+        DEFAULT_TRIM, side="left", page_type="full_bleed", bleed_mm=KDP_BLEED_MM
+    )
+    assert right.trim_box_mm[2] - right.trim_box_mm[0] == 215.9
+    assert right.trim_box_mm[3] - right.trim_box_mm[1] == 215.9
+    assert right.page_px == left.page_px == (2588, 2625)
+    assert right.bleed_mm == KDP_BLEED_MM == 3.175
+    assert right.bleed_edges_mm["left"] == 0.0
+    assert right.bleed_edges_mm["right"] == 3.175
+    assert left.bleed_edges_mm["left"] == 3.175
+    assert left.bleed_edges_mm["right"] == 0.0
 
 
 def test_studio_assigns_square_trim_only_when_book_has_no_explicit_trim():
@@ -27,3 +38,10 @@ def test_studio_assigns_square_trim_only_when_book_has_no_explicit_trim():
     explicit_book = {"pages": [], "trim_size": "US_6_X_9"}
     service._attach_structure(explicit_book)
     assert explicit_book["trim_size"] == "US_6_X_9"
+
+
+def test_outer_bleed_side_tracks_physical_page_and_reading_direction():
+    assert ArtPipelineService._outer_side_for_page(5, "ltr") == "right"
+    assert ArtPipelineService._outer_side_for_page(6, "ltr") == "left"
+    assert ArtPipelineService._outer_side_for_page(5, "rtl") == "left"
+    assert ArtPipelineService._outer_side_for_page(6, "rtl") == "right"
