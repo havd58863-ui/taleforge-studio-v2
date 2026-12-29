@@ -35,12 +35,14 @@ from __future__ import annotations
 
 import base64
 import gc
+import hashlib
 import io
 import json
 import math
 import os
 import random
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -815,7 +817,7 @@ class ImageEngineService:
         min_reference_similarity: float = 0.55,
         vision_similarity=None,
     ) -> Dict[str, Any]:
-        """Generate, measure, and regenerate on failure (initial attempt + retries)."""
+        """Generate a fixed candidate set, reject failed gates, and select the best pass."""
         from app.services.quality_service import QualityService
 
         steps, cfg_scale = self._sampling(steps, cfg_scale)
@@ -827,9 +829,29 @@ class ImageEngineService:
         attempt_cfg = cfg_scale
         attempt_adapter = base_adapter
         attempts: List[Dict[str, Any]] = []
+        passing_candidates = []
         total_attempts = max(1, int(max_retries) + 1)
+
+        final_path = Path(output_path)
+        suffix = final_path.suffix or ".png"
+        prompt_fingerprint = hashlib.sha256(
+            json.dumps(prompt, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()[:10]
+        candidate_dir = (
+            final_path.parent
+            / ".candidates"
+            / final_path.stem
+            / f"seed_{int(base_seed)}_{prompt_fingerprint}"
+        )
+        if candidate_dir.exists():
+            shutil.rmtree(candidate_dir)
+        candidate_dir.mkdir(parents=True, exist_ok=True)
+
         for attempt in range(total_attempts):
             attempt_seed = int(base_seed) + attempt
+            candidate_path = candidate_dir / (
+                f"candidate_{attempt + 1:02d}_seed_{attempt_seed}{suffix}"
+            )
             generate_kwargs = {
                 "seed": attempt_seed,
                 "steps": steps,
@@ -840,7 +862,7 @@ class ImageEngineService:
             }
             if attempt_adapter is not None:
                 generate_kwargs["ip_adapter_scale"] = attempt_adapter
-            result = self.generate(prompt, output_path, **generate_kwargs)
+            result = self.generate(prompt, str(candidate_path), **generate_kwargs)
             quality = QualityService.evaluate_image(
                 result.path,
                 page_mm=page_mm,
@@ -852,32 +874,79 @@ class ImageEngineService:
                 min_reference_similarity=min_reference_similarity,
                 vision_similarity=vision_similarity,
             )
+            score = (quality.get("score") or {}).get("overall", 0)
+            try:
+                score_value = float(score)
+            except (TypeError, ValueError, OverflowError):
+                score_value = 0.0
+            metrics = quality.get("metrics") or {}
+            try:
+                effective_dpi = float(metrics.get("effective_dpi") or 0)
+                sharpness = float(metrics.get("sharpness") or 0)
+            except (TypeError, ValueError, OverflowError):
+                effective_dpi, sharpness = 0.0, 0.0
             record = {
                 "attempt": attempt + 1,
                 "seed": attempt_seed,
-                "path": result.path,
-                "passed": quality["passed"],
-                "gate": quality["gate"],
-                "notes": quality["notes"],
+                "path": str(candidate_path),
+                "passed": bool(quality.get("passed")),
+                "score": score_value,
+                "gate": quality.get("gate") or {},
+                "notes": quality.get("notes") or [],
+                "selected": False,
             }
             attempts.append(record)
-            if quality["passed"]:
-                if seen_hashes is not None:
-                    seen_hashes[quality["metrics"]["content_hash"]] = result.path
-                return {
-                    "result": result.to_dict(),
-                    "quality": quality,
-                    "attempts": attempts,
-                    "retries_used": attempt,
-                }
-            if not quality["gate"].get("exposure_ok", True):
+            if quality.get("passed") is True:
+                passing_candidates.append(
+                    (
+                        (score_value, effective_dpi, sharpness),
+                        attempt,
+                        result,
+                        quality,
+                        candidate_path,
+                    )
+                )
+            if not (quality.get("gate") or {}).get("exposure_ok", True):
                 attempt_cfg = max(1.0, round(attempt_cfg - 0.5, 2))
                 if attempt_adapter is not None:
                     attempt_adapter = max(0.35, round(attempt_adapter - 0.05, 2))
-        raise QualityGateError(
-            f"image failed the measured quality gate after {total_attempts} attempts: {output_path}",
-            attempts,
+
+        if not passing_candidates:
+            raise QualityGateError(
+                f"all {total_attempts} image candidates failed the measured quality gate: {output_path}",
+                attempts,
+            )
+
+        _, selected_attempt, selected_result, selected_quality, selected_path = max(
+            passing_candidates, key=lambda candidate: candidate[0]
         )
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(selected_path, final_path)
+        result_data = selected_result.to_dict()
+        result_data["path"] = str(final_path)
+        result_meta = dict(result_data.get("meta") or {})
+        result_meta.update({
+            "candidate_path": str(selected_path),
+            "candidate_count": total_attempts,
+            "selected_candidate": str(selected_path),
+        })
+        result_data["meta"] = result_meta
+        selected_quality["file"] = str(final_path)
+        selected_quality.setdefault("metrics", {})["selected_candidate_path"] = str(selected_path)
+        attempts[selected_attempt]["selected"] = True
+        if seen_hashes is not None:
+            content_hash = (selected_quality.get("metrics") or {}).get("content_hash")
+            if content_hash:
+                seen_hashes[content_hash] = str(final_path)
+
+        return {
+            "result": result_data,
+            "quality": selected_quality,
+            "attempts": attempts,
+            "retries_used": selected_attempt,
+            "candidate_count": total_attempts,
+            "selected_candidate": str(selected_path),
+        }
 
     def unload(self) -> None:
         """Release the diffusers pipeline before the visual-review model starts."""
