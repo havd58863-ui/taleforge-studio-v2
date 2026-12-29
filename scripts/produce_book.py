@@ -40,7 +40,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Render a written book into a 32-page trade pack")
     parser.add_argument("--book", default="output/book.json")
     parser.add_argument("--scenes", help="folder with page_001.png … illustrations")
-    parser.add_argument("--trim", default="US_6_X_9")
+    parser.add_argument("--trim", default="US_8_5_X_8_5")
     parser.add_argument("--price", type=float, default=12.99)
     parser.add_argument("--out", default=None)
     parser.add_argument("--reading-direction", default="ltr", choices=["ltr", "rtl"])
