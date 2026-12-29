@@ -171,7 +171,7 @@ class StoryWriterService:
 
 | المرحلة | الملف | المخرج |
 |---|---|---|
-| حساب الصفحة | `page_layout_service` | single / spread (+gutter) / full_bleed، bleed 3mm، آمن 12mm |
+| حساب الصفحة | `page_layout_service` | single / spread (+gutter) / full_bleed، KDP bleed 3.175mm، آمن 12mm |
 | التنضيد | `text_layout_service` | justify + hyphenation + منع أرامل + فيض مُرجَع |
 | الرسم | `render_service` | PDF داخلي بمقاس كل صفحة + علامات قص + ميتاداتا |
 | الغلاف | `render_wrap_cover_pdf` | خلفي + كعب محسوب + أمامي + باركود |
