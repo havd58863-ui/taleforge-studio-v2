@@ -6,7 +6,6 @@ import math
 from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request
-from werkzeug.utils import safe_join
 
 from app.extensions import db, redis_healthy
 from app.models import Product, Story
