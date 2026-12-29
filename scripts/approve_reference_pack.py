@@ -215,7 +215,7 @@ def approve_reference_pack(
     return manifest
 
 
-def _approve_and_upload(args: argparse.Namespace) -> str:
+def _approve_and_upload(args: argparse.Namespace) -> tuple[str, str]:
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
         raise RuntimeError("HF_TOKEN is required; add it as a GitHub Actions secret")
@@ -288,7 +288,7 @@ def _approve_and_upload(args: argparse.Namespace) -> str:
             path_in_repo=f"approved/{fingerprint}",
             commit_message=f"Human-approved TaleForge reference pack {fingerprint[:12]}",
         )
-        return f"https://huggingface.co/datasets/{repo_id}/tree/main/approved/{fingerprint}"
+        return f"https://huggingface.co/datasets/{repo_id}/tree/main/approved/{fingerprint}", fingerprint
 
 
 def main() -> int:
@@ -301,7 +301,7 @@ def main() -> int:
     args = parser.parse_args()
     if not args.confirm_references or not args.confirm_scenes:
         parser.error("both --confirm-references and --confirm-scenes are required")
-    url = _approve_and_upload(args)
+    url, fingerprint = _approve_and_upload(args)
     print(f"Approved private reference pack: {url}", flush=True)
     print(f"Human-approved reference fingerprint: {fingerprint}", flush=True)
     return 0
