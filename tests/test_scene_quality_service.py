@@ -34,12 +34,23 @@ def test_spread_right_page_failure_repairs_the_shared_left_page():
         ]
     }
 
-    plan = service.repair_plan(review, manifest)
+    plan = service.repair_plan(
+        review,
+        manifest,
+        book={
+            "pages": [
+                {"page": 7, "scene": "Maya opens the lantern"},
+                {"page": 8, "scene": "Noor joins Maya"},
+            ]
+        },
+    )
 
     assert 7 in plan
     assert 8 not in plan
     assert "exactly 2" in plan[7]["prompt_extra"]
     assert "Maya, Noor" in plan[7]["prompt_extra"]
+    assert "Maya opens the lantern" in plan[7]["prompt_extra"]
+    assert "Noor joins Maya" in plan[7]["prompt_extra"]
     assert "extra characters" in plan[7]["negative_extra"]
 
 
