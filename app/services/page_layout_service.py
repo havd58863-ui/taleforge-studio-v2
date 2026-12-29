@@ -27,7 +27,7 @@ TRIM_SIZES_MM: Dict[str, Tuple[float, float]] = {
     "A4": (210.0, 297.0),
 }
 
-DEFAULT_TRIM = "US_6_X_9"
+DEFAULT_TRIM = "US_8_5_X_8_5"
 DEFAULT_BLEED_MM = 3.0        # legacy generic layout
 KDP_BLEED_MM = 3.175          # 0.125 in, KDP/IngramSpark bleed
 DEFAULT_SAFE_MARGIN_MM = 12.0  # legacy generic layout
