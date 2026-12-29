@@ -63,7 +63,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Compile scene prompts / render scenes")
     parser.add_argument("--book", default="output/book.json")
     parser.add_argument("--engine", default="sdxl", choices=["sdxl", "flux", "midjourney", "dalle3", "generic"])
-    parser.add_argument("--trim", default="US_6_X_9")
+    parser.add_argument("--trim", default="US_8_5_X_8_5")
     parser.add_argument("--max-spreads", type=int, default=2)
     parser.add_argument("--reading-direction", default="", choices=["", "ltr", "rtl"])
     parser.add_argument("--generate", action="store_true")
