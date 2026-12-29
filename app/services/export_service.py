@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -20,15 +21,25 @@ class ExportService:
         export_dir: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> str:
-        slug = product_name.lower().replace(" ", "_")
-        target = Path(export_dir) if export_dir else self.root_dir / f"{slug}_final_export"
+        slug = re.sub(r"[^a-z0-9_-]+", "_", str(product_name).lower()).strip("_-")[:80]
+        slug = slug or "product"
+        root = self.root_dir.resolve()
+        target = Path(export_dir).resolve() if export_dir else (root / f"{slug}_final_export").resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("export directory must remain inside output storage") from exc
         target.mkdir(parents=True, exist_ok=True)
 
         copied: List[str] = []
         missing: List[str] = []
         for path in files:
-            src = Path(path)
-            if src.exists():
+            src = Path(path).resolve()
+            try:
+                src.relative_to(root)
+            except ValueError as exc:
+                raise ValueError("export source must remain inside output storage") from exc
+            if src.is_file():
                 dest = target / src.name
                 shutil.copy2(src, dest)
                 copied.append(str(dest))
