@@ -778,7 +778,7 @@ class ImageEngineService:
         self,
         prompt: Dict[str, Any],
         output_path: str,
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         page_count: int = 32,
         paper: str = "white",
         dpi: int = 300,
@@ -991,7 +991,7 @@ class ImageEngineService:
 
     @staticmethod
     def cover_wrap_px(
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         page_count: int = 32,
         paper: str = "white",
         dpi: int = 300,
@@ -1005,7 +1005,7 @@ class ImageEngineService:
 
     @staticmethod
     def cover_panel_px(
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         page_count: int = 32,
         paper: str = "white",
         dpi: int = 300,
