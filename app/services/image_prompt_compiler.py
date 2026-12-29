@@ -174,15 +174,15 @@ class ImagePromptCompiler:
         )
         gutter_side = str(scene.get("gutter_side") or "").strip().lower()
         gutter_directive = {
-            "left": "keep faces, hands and essential action clear of the left binding gutter",
-            "right": "keep faces, hands and essential action clear of the right binding gutter",
+            "left": "keep critical faces and action clear of the left binding gutter",
+            "right": "keep critical faces and action clear of the right binding gutter",
         }.get(gutter_side, "")
         subject = ", ".join(
             part for part in [
+                gutter_directive,
                 summary,
                 shot_directive,
                 "centre gutter clear" if spread else "",
-                gutter_directive,
             ] if part
         )
         staging_text = ", ".join(
