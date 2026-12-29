@@ -253,7 +253,7 @@ def prompt_preview():
     recipe = PromptService().build_prompt(
         payload.get("title", "Untitled Scene"),
         payload["summary"],
-        payload.get("page_size", "US_6_X_9"),
+        payload.get("page_size", "US_8_5_X_8_5"),
         payload.get("character_tokens"),
     )
     return jsonify(recipe.to_dict())
@@ -263,7 +263,7 @@ def prompt_preview():
 @api_bp.route("/layout", methods=["POST", "GET"])
 def layout():
     payload = _payload() if request.method == "POST" else request.args.to_dict()
-    trim_size = payload.get("trim_size", "US_6_X_9")
+    trim_size = payload.get("trim_size", "US_8_5_X_8_5")
     bleed = float(payload.get("bleed_mm", 3.0))
     dpi = int(payload.get("dpi", 300))
 
@@ -286,7 +286,7 @@ def trim_sizes():
 def cover_layout():
     payload = _payload()
     spec = PageLayoutService.build_cover_layout(
-        trim_size=payload.get("trim_size", "US_6_X_9"),
+        trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
         page_count=int(payload.get("page_count", 32)),
         paper=payload.get("paper", "white"),
         bleed_mm=float(payload.get("bleed_mm", 3.0)),
@@ -431,8 +431,8 @@ def prompts_compile():
             payload.get("style_bible"),
             payload.get("characters"),
             engine=payload.get("engine", "sdxl"),
-            width_px=int(payload.get("width_px", 1871)),
-            height_px=int(payload.get("height_px", 2771)),
+            width_px=int(payload.get("width_px", 2625)),
+            height_px=int(payload.get("height_px", 2625)),
             reference_image_path=reference_image_path,
             seed=payload.get("seed"),
             identity_method=payload.get("identity_method", "auto"),
@@ -498,7 +498,7 @@ def print_prepare():
     if not source:
         return jsonify({"error": "source_image_not_found"}), 400
     layout = PageLayoutService.build_layout(
-        trim_size=payload.get("trim_size", "US_6_X_9"),
+        trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
         page_type=payload.get("page_type", "full_bleed"),
         bleed_mm=float(payload.get("bleed_mm", 3.0)),
     )
@@ -527,7 +527,7 @@ def render_cover():
             payload.get("subtitle", "A story of courage and friendship"),
             payload.get("author", ""),
             output_name=payload.get("output_name", "cover_output.pdf"),
-            trim_size=payload.get("trim_size", "US_6_X_9"),
+            trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
             include_guides=bool(payload.get("guides", False)),
         )
     except ValueError:
@@ -555,7 +555,7 @@ def render_story():
             pages,
             output_name=payload.get("output_name", "storybook.pdf"),
             title=payload.get("title", "Luna and the Lantern Forest"),
-            trim_size=payload.get("trim_size", "US_6_X_9"),
+            trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
             page_images=page_images,
             include_guides=bool(payload.get("guides", False)),
         )
@@ -575,7 +575,7 @@ def render_wrap_cover():
             author=payload.get("author", "TaleForge Studio"),
             back_blurb=payload.get("back_blurb", ""),
             page_count=int(payload.get("page_count", 32)),
-            trim_size=payload.get("trim_size", "US_6_X_9"),
+            trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
             paper=payload.get("paper", "white"),
             output_name=payload.get("output_name", "cover_wrap.pdf"),
             crop_marks=bool(payload.get("crop_marks", True)),
@@ -649,7 +649,7 @@ def metadata():
         language=payload.get("language", "en"),
         format_type=payload.get("format_type", "paperback"),
         price=float(payload.get("price", 12.99)),
-        trim_size=payload.get("trim_size", "6x9"),
+        trim_size=payload.get("trim_size", "8.5x8.5"),
         page_count=int(payload.get("page_count", 32)),
         digital_files=payload.get("digital_files", []),
         print_files=payload.get("print_files", []),
@@ -789,7 +789,7 @@ def ebook():
             cover_image=cover_image,
             pages=payload.get("pages"),
             page_images=page_images,
-            trim_size=payload.get("trim_size", "US_6_X_9"),
+            trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
             reading_direction=payload.get("reading_direction", "ltr"),
         )
     except ValueError:
@@ -831,8 +831,8 @@ def images_fit():
     path = ImageFitService.fit_to_page(
         source,
         output_image or str(_out_dir() / "page_fitted.png"),
-        float(payload.get("page_width_mm", 152.4)),
-        float(payload.get("page_height_mm", 228.6)),
+        float(payload.get("page_width_mm", 215.9)),
+        float(payload.get("page_height_mm", 215.9)),
         float(payload.get("bleed_mm", 3.0)),
         float(payload.get("safe_margin_mm", 12.0)),
         int(payload.get("dpi", 300)),
@@ -860,8 +860,8 @@ def quality_image():
 
     try:
         page = (
-            float(payload.get("page_width_mm", 152.4)),
-            float(payload.get("page_height_mm", 228.6)),
+            float(payload.get("page_width_mm", 215.9)),
+            float(payload.get("page_height_mm", 215.9)),
         )
     except (TypeError, ValueError, OverflowError):
         return jsonify({"error": "invalid_page_dimensions"}), 400
@@ -963,7 +963,7 @@ def pipeline_demo():
     ]
 
     scene_page_types = [(s.page_type or "single") for s in story.scenes] or ["single"]
-    book_plan = PageLayoutService.build_book_plan(trim_size="US_6_X_9", page_types=scene_page_types)
+    book_plan = PageLayoutService.build_book_plan(trim_size="US_8_5_X_8_5", page_types=scene_page_types)
 
     renderer = RenderService(str(out))
     cover = renderer.render_cover_pdf(title, "A story of courage and friendship", "TaleForge Studio")
