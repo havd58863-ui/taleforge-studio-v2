@@ -324,3 +324,22 @@ def test_review_book_fails_closed_when_all_numeric_candidates_were_rejected(tmp_
     assert result["passed"] is False
     assert llm.calls == 0
     assert "no numeric quality-passing image candidate is available" in result["failures"][0]["defects"]
+
+
+def test_visual_review_rejects_critical_content_in_binding_gutter(tmp_path):
+    result = VisualReviewService(
+        llm=_FakeVisionLLM(_valid_payload(gutter_clear=False))
+    ).review_page(
+        _image(tmp_path / "page.png"),
+        {
+            "page": 1,
+            "scene": "Maya discovers a glowing seed",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+            "gutter_side": "left",
+        },
+        prompt={"positive": "storybook forest scene"},
+    )
+
+    assert result["passed"] is False
+    assert any("gutter_clear" in defect for defect in result["defects"])
