@@ -489,6 +489,15 @@ class VisualReviewService:
             group_review["candidate_reviews"] = candidate_reviews
             group_review["candidate_count_available"] = len(candidate_entries)
             group_review["candidate_count_reviewed"] = len(candidate_reviews)
+            if selected_candidate is None and candidate_reviews:
+                combined_defects = [
+                    defect
+                    for candidate_review in candidate_reviews
+                    for defect in candidate_review.get("defects") or []
+                ]
+                group_review["defects"] = list(dict.fromkeys(
+                    list(group_review.get("defects") or []) + combined_defects
+                ))
 
             for page_number in page_numbers:
                 page_review = dict(group_review)
