@@ -239,6 +239,7 @@ class ArtPipelineService:
                     "negative_space_quadrant": shot.negative_space_zone,
                     "shot_spec": shot.to_dict(),
                     **shot.to_dict(),
+                    "gutter_side": "center",
                     "style_clause": style_clause,
                 }
                 spec = self.compiler.compile(
@@ -267,6 +268,7 @@ class ArtPipelineService:
                     "physical_page": physical_page,
                     "spread": "left",
                     "wide": True,
+                    "gutter_side": "center",
                     "alignment": page_alignment,
                     "beat": page.get("beat"),
                     "seed": seed,
@@ -283,6 +285,7 @@ class ArtPipelineService:
                     "physical_page": partner_physical,
                     "spread": "right",
                     "wide": True,
+                    "gutter_side": "center",
                     "reuse_page": physical_page,
                     "alignment": page_alignment,
                     "beat": partner.get("beat"),
