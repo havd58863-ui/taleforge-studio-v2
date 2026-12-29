@@ -198,7 +198,7 @@ class QualityService:
             raise ValueError("invalid_image_path")
         if (
             "\\x00" in relative_path
-            or "\\\\" in relative_path
+            or chr(92) in relative_path
             or ":" in relative_path
             or relative_path.startswith(("/", "~"))
         ):
