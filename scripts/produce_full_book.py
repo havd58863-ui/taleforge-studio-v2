@@ -301,8 +301,9 @@ def _placeholder_art(
 ) -> Tuple[List[Optional[str]], Optional[str], Dict[str, Optional[str]]]:
     folder.mkdir(parents=True, exist_ok=True)
     service = PlaceholderArtService(allow_in_strict=True)
-    page_layout = PageLayoutService.build_layout(trim_size=trim_size, page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
-    wide_layout = PageLayoutService.build_spread_canvas_layout(trim_size=trim_size)
+    wide_layout = PageLayoutService.build_spread_canvas_layout(
+        trim_size=trim_size, bleed_mm=KDP_BLEED_MM
+    )
     cover_spec = PageLayoutService.build_cover_layout(
         trim_size=trim_size,
         page_count=structure.page_count,
@@ -356,6 +357,13 @@ def _placeholder_art(
             images.append(last_wide)
         else:
             story_index = page.page - FRONT_MATTER_PAGES
+            left = page.page % 2 == 0 if reading_direction == "ltr" else page.page % 2 == 1
+            page_layout = PageLayoutService.build_interior_layout(
+                trim_size=trim_size,
+                side="left" if left else "right",
+                page_type="full_bleed",
+                bleed_mm=KDP_BLEED_MM,
+            )
             path = folder / f"page_{story_index:03d}.png"
             service.make_scene_art(
                 page.scene or page.text,
