@@ -85,3 +85,42 @@ def test_api_routes_reject_external_file_paths_before_processing(tmp_path, route
     app = _test_app(tmp_path)
     response = app.test_client().post(route, json=payload)
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("route", "payload"),
+    [
+        ("/api/render/cover", {"output_name": "../../outside.pdf"}),
+        ("/api/render/story", {"output_name": "../outside.pdf"}),
+        ("/api/render/wrap-cover", {"output_name": "/tmp/outside.pdf"}),
+    ],
+)
+def test_render_api_rejects_output_filenames_with_path_segments(tmp_path, route, payload):
+    app = _test_app(tmp_path)
+    response = app.test_client().post(route, json=payload)
+    assert response.status_code == 400
+
+
+def test_render_service_rejects_output_filename_path_traversal(tmp_path):
+    from app.services.render_service import RenderService
+
+    service = RenderService(str(tmp_path / "render"))
+    with pytest.raises(ValueError, match="simple filename"):
+        service._safe_output_path("../outside.pdf")
+
+
+def test_export_service_sanitizes_product_names_and_contains_sources(tmp_path):
+    from app.services.export_service import ExportService
+
+    root = tmp_path / "output"
+    root.mkdir()
+    source = root / "interior.pdf"
+    source.write_bytes(b"pdf")
+    service = ExportService(str(root))
+
+    target = Path(service.create_bundle("../../escape", [str(source)]))
+
+    assert target.is_relative_to(root.resolve())
+    assert (target / "interior.pdf").is_file()
+    with pytest.raises(ValueError, match="source must remain inside"):
+        service.create_bundle("safe", [str(tmp_path / "outside.pdf")])
