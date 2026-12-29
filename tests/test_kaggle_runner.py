@@ -521,7 +521,7 @@ def test_kernel_run_result_classifier_never_marks_failed_publication_complete(tm
     assert spec.loader is not None
     spec.loader.exec_module(module)
 
-    status, error = module._classify_run_result(
+    status, error, publication_ready = module._classify_run_result(
         "publication",
         1,
         {"status": "FAIL", "publication_ready": False},
@@ -529,6 +529,7 @@ def test_kernel_run_result_classifier_never_marks_failed_publication_complete(tm
 
     assert status == "failed"
     assert error
+    assert publication_ready is False
 
 
 def test_demo_and_scene_probe_are_complete_but_never_publication_ready(tmp_path):
