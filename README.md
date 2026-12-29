@@ -15,7 +15,7 @@ systems, coloring books, and market-ready print products.
 | Area | What it does |
 |---|---|
 | Idea selection | Scores concepts on originality / market / visual / novelty, returns a go-no-go verdict |
-| Market research | Saturation + demand + near-duplicate titles from your own Kaggle export, with an explicit `confidence` flag |
+| Market research | Historical Kaggle bestseller/catalogue datasets, saturation and competitor signals with explicit confidence; not a live Amazon sales/autocomplete feed |
 | Series decision | Seven-dimension property score → `single_book` / `sequel_optional` / `trilogy` / `open_series` |
 | Story Director | A hard `StoryBrief`: page count, word budget, 9-beat arc, refrain ×3, style bible, constraints |
 | Real writer | Development accepts OpenAI-compatible endpoints or local Ollama; strict production requires the pinned Ollama Gemma 4 31B writer and refuses hosted/offline fallback |
@@ -426,12 +426,7 @@ correctly, only the PDF shaping degrades. The EPUB export is unaffected (`dir="r
 
 ## Kaggle research data
 
-Credentials belong in **GitHub Secrets** (or your server env), never in the repo:
-
-```
-KAGGLE_USERNAME=your_username
-KAGGLE_KEY=your_api_key
-```
+Credentials belong in **GitHub Secrets** (or your server env), never in the repo. Prefer a write-enabled `KAGGLE_API_TOKEN`; legacy `KAGGLE_USERNAME` + `KAGGLE_KEY` is also supported.
 
 ```bash
 python scripts/kaggle_sync.py --status
@@ -456,18 +451,13 @@ python scripts/kaggle_runner.py --job full-auto --wait --download-dir kaggle_out
 python scripts/kaggle_runner.py --job full-auto --wait --hf-repo owner/taleforge-outputs
 ```
 
-The scheduled GitHub Actions workflows are:
+The GitHub Actions workflows are:
 
-- `.github/workflows/kaggle-full-auto.yml` — daily at 04:00 UTC plus manual
-  dispatch: full production, preflight, EPUB and the publication quality gate.
-- `.github/workflows/train-lora.yml` — weekly at 05:00 UTC on Sunday plus manual
-  dispatch: trains character LoRAs from `training/characters/<hero>/` and uploads
-  the weights to a private Hugging Face model repo (`HF_LORA_REPO`).
+- `.github/workflows/kaggle-full-auto.yml` — **manual dispatch only**. Production is never scheduled automatically; run the scene probe, approve references, then launch a full book.
+- `.github/workflows/train-lora.yml` — weekly at 05:00 UTC on Sunday plus manual dispatch: trains character LoRAs from `training/characters/<hero>/` and uploads the weights to a private Hugging Face model repo.
+- `.github/workflows/train-writer.yml` — weekly at 06:00 UTC on Monday plus manual dispatch: updates writer feedback and adapter artifacts.
 
-Both need `KAGGLE_USERNAME` and `KAGGLE_KEY` (or `KAGGLE_API_TOKEN`); the full
-auto job uses `HF_TOKEN` / `HF_REPO_ID`, and the LoRA job uses `HF_TOKEN` /
-`HF_LORA_REPO`. Every run validates the secrets and the real `kaggle.api`
-authentication before pushing a kernel. Kaggle kernels are batch workers: use
+The batch workflows accept `KAGGLE_API_TOKEN` or legacy `KAGGLE_USERNAME` + `KAGGLE_KEY`; production full-auto additionally requires `HF_TOKEN` and `TALEFORGE_OLLAMA_SHELF_DATASET`. Hugging Face repositories default to `auto`, resolving under the authenticated account; explicit repository IDs can be supplied through Secrets. Every run validates the real `kaggle.api` authentication before pushing a kernel. Kaggle kernels are batch workers: use
 Colab or a persistent VM for the Flask dashboard.
 
 ### Publication quality gate
