@@ -409,11 +409,15 @@ class EbookService:
                 )
         if crop_box is not None and layout_matches:
             x0, y0, x1, y1 = crop_box
-            if x0 < 0 or y0 < 0 or x1 > image.width or y1 > image.height or x1 <= x0 or y1 <= y0:
+            x0 = max(0, x0)
+            y0 = max(0, y0)
+            x1 = min(image.width, x1)
+            y1 = min(image.height, y1)
+            if x1 <= x0 or y1 <= y0:
                 if strict:
                     raise EbookValidationError(f"EPUB trim crop is outside image bounds: {source}")
             else:
-                image = image.crop(crop_box)
+                image = image.crop((x0, y0, x1, y1))
         elif split_side in ("left", "right") and crop_box is None:
             # Backward-compatible split for non-strict legacy callers.
             width, height = image.size
