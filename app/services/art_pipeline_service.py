@@ -360,6 +360,7 @@ class ArtPipelineService:
                 "spread": spread,
                 "wide": False,
                 "outer_side": outer_side,
+                "gutter_side": "left" if outer_side == "right" else "right",
                 "beat": page.get("beat"),
                 "seed": seed,
                 "reference_image_path": scene_reference.get("path") or reference_sheet_path,
