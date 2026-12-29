@@ -581,6 +581,8 @@ def render_wrap_cover():
             crop_marks=bool(payload.get("crop_marks", True)),
             include_guides=bool(payload.get("guides", False)),
             language=payload.get("language", "en"),
+            reading_direction=payload.get("reading_direction", "ltr"),
+            barcode_side=payload.get("barcode_side"),
         )
     except ValueError:
         return jsonify({"error": "invalid_output_name"}), 400
