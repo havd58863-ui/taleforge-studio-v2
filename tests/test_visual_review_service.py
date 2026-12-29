@@ -244,8 +244,22 @@ def test_review_book_checks_candidates_until_first_visual_pass_and_selects_it(tm
                 "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
                 "spec": {"positive": "Maya and Noor cross the forest bridge"},
                 "attempts": [
-                    {"attempt": 1, "path": str(candidate_one), "passed": True, "score": 92},
-                    {"attempt": 2, "path": str(candidate_two), "passed": True, "score": 84},
+                    {
+                        "attempt": 1,
+                        "path": str(candidate_one),
+                        "passed": True,
+                        "score": 92,
+                        "quality": {"file": str(candidate_one), "passed": True, "score": {"overall": 92}, "metrics": {}},
+                        "result": {"path": str(candidate_one), "seed": 1001, "meta": {}},
+                    },
+                    {
+                        "attempt": 2,
+                        "path": str(candidate_two),
+                        "passed": True,
+                        "score": 84,
+                        "quality": {"file": str(candidate_two), "passed": True, "score": {"overall": 84}, "metrics": {}},
+                        "result": {"path": str(candidate_two), "seed": 1002, "meta": {}},
+                    },
                 ],
             }
         ]
@@ -273,6 +287,10 @@ def test_review_book_checks_candidates_until_first_visual_pass_and_selects_it(tm
     assert result["pages"][0]["selected_candidate"] == str(candidate_two)
     assert result["pages"][0]["candidate_count_reviewed"] == 2
     assert updated_manifest["items"][0]["selected_candidate"] == str(candidate_two)
+    assert updated_manifest["items"][0]["quality"]["file"] == str(final_image)
+    assert updated_manifest["items"][0]["result"]["path"] == str(final_image)
+    assert updated_manifest["items"][0]["result"]["seed"] == 1002
+    assert updated_manifest["items"][0]["result"]["meta"]["candidate_path"] == str(candidate_two)
 
 
 
