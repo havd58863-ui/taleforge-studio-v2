@@ -7,11 +7,12 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService
 from app.services.publication_gate_service import PublicationGateService
 from app.services.quality_service import QualityService
 
 
-def _sharp_image(path: Path, size=(1870, 2770), seed: int = 0) -> None:
+def _sharp_image(path: Path, size=(2588, 2625), seed: int = 0) -> None:
     image = Image.new("RGB", size, (240, 225, 190))
     draw = ImageDraw.Draw(image)
     for index in range(0, size[0], 37):
@@ -914,3 +915,50 @@ def test_manual_reference_approval_rejects_a_failed_or_incomplete_scene_probe(tm
         assert "scene" in str(exc).lower()
     else:
         raise AssertionError("failed or incomplete scene probes must block approval")
+
+
+def test_publication_gate_uses_single_outer_edge_interior_geometry():
+    gate = PublicationGateService()
+    for side in ("left", "right"):
+        expected = PageLayoutService.build_interior_layout(
+            "US_8_5_X_8_5", side=side, page_type="full_bleed", bleed_mm=KDP_BLEED_MM
+        ).page_box_mm
+        assert gate._page_mm(Path("page_001.png"), {"outer_side": side}) == expected
+
+
+def test_publication_gate_accepts_structured_story_image_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(_passing_quality))
+    art = tmp_path / "art"
+    art.mkdir()
+    _sharp_image(art / "page_001.png", seed=1)
+    _sharp_image(art / "page_002.png", seed=2)
+    reference = art / "reference_sheet.png"
+    _sharp_image(reference, size=(2048, 2048))
+    manifest, art_manifest = _write_manifests(tmp_path, reference)
+
+    data = json.loads(art_manifest.read_text(encoding="utf-8"))
+    data["story_images"] = [
+        {
+            "page": index,
+            "physical_page": index + 4,
+            "outer_side": "right" if (index + 4) % 2 else "left",
+            "wide": False,
+            "path": image_path,
+        }
+        for index, image_path in enumerate(data["story_images"], start=1)
+    ]
+    art_manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    report = PublicationGateService().evaluate(
+        art_dir=str(art),
+        reference_sheet=str(reference),
+        reference_manifest=str(manifest),
+        art_manifest=str(art_manifest),
+        visual_review=str(tmp_path / "visual_review.json"),
+        preflight={"interior": 0, "cover": 0},
+        epub_report={"passed": True},
+        proofreading_report={"available": True, "passed": True},
+    )
+
+    assert report["checks"]["story_page_coverage"] is True
+    assert report["checks"]["visual_review"] is True
