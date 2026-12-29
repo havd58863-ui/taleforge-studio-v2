@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.services.art_pipeline_service import ArtPipelineService
+from app.services.image_prompt_compiler import ImagePromptCompiler
 from app.services.page_layout_service import (
     DEFAULT_TRIM,
     KDP_BLEED_MM,
@@ -45,3 +46,13 @@ def test_outer_bleed_side_tracks_physical_page_and_reading_direction():
     assert ArtPipelineService._outer_side_for_page(6, "ltr") == "left"
     assert ArtPipelineService._outer_side_for_page(5, "rtl") == "left"
     assert ArtPipelineService._outer_side_for_page(6, "rtl") == "right"
+
+
+def test_page_prompt_keeps_critical_action_clear_of_binding_gutter():
+    compiled = ImagePromptCompiler().compile(
+        {"summary": "Maya finds a glowing seed", "shot_type": "wide", "gutter_side": "left"},
+        width_px=2588,
+        height_px=2625,
+    )
+    assert "left binding gutter" in compiled.positive
+    assert "inside the left binding gutter" in compiled.negative
