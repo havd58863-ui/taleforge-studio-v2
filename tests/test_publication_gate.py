@@ -942,6 +942,7 @@ def test_publication_gate_accepts_structured_story_image_records(tmp_path, monke
             "page": index,
             "physical_page": index + 4,
             "outer_side": "right" if (index + 4) % 2 else "left",
+            "gutter_side": "left" if (index + 4) % 2 else "right",
             "wide": False,
             "path": image_path,
         }
