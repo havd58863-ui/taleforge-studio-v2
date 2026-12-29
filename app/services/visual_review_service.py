@@ -120,8 +120,8 @@ class VisualReviewService:
             "wrong clothing, a missing story action, or a cluttered text quadrant. "
             "Compare the observed shot size and subject scale with PLANNED SHOT; "
             "a wide/medium page that becomes a portrait is a critical failure. "
-            "When BINDING GUTTER is left or right, set gutter_clear=false if a face, hand, "
-            "text or focal action intrudes into that binding area. "
+            "When BINDING GUTTER is left, right or center, set gutter_clear=false if a face, "
+            "hand, text or focal action intrudes into that binding area or center fold. "
             "character_count must exactly equal the expected visible cast; reject missing, "
             "duplicated or extra story characters. Every required boolean in the schema must "
             "be present and true for the page to pass. Use at most 1120 output tokens."
@@ -164,7 +164,7 @@ class VisualReviewService:
         shot_type = str(shot.get("shot_type", "") or "").strip().lower().replace("-", "_")
         if shot_type != "close_up":
             required_checks.append("environment_visible")
-        if str(page.get("gutter_side") or "").lower() in {"left", "right"}:
+        if str(page.get("gutter_side") or "").lower() in {"left", "right", "center"}:
             required_checks.append("gutter_clear")
         for key in required_checks:
             if payload.get(key) is not True:
