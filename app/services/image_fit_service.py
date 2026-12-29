@@ -23,7 +23,7 @@ class ImageFitService:
         output_image_path: str,
         page_width_mm: float = 215.9,
         page_height_mm: float = 215.9,
-        bleed_mm: float = 3.0,
+        bleed_mm: float = KDP_BLEED_MM,
         safe_margin_mm: float = 12.0,
         dpi: int = 300,
         mode: str = "cover",
@@ -121,7 +121,7 @@ class ImageFitService:
         )
 
     @staticmethod
-    def safe_area_box(page_width_mm: float, page_height_mm: float, bleed_mm: float = 3.0,
+    def safe_area_box(page_width_mm: float, page_height_mm: float, bleed_mm: float = KDP_BLEED_MM,
                       safe_margin_mm: float = 12.0, dpi: int = 300) -> Tuple[int, int, int, int]:
         """Pixel box (left, top, right, bottom) of the safe text/art area."""
         bleed_px = int(round((bleed_mm / MM_PER_INCH) * dpi))
