@@ -13,6 +13,7 @@ def test_ci_uses_unified_quality_gate_and_preserves_release_checks():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     verifier = (ROOT / "scripts/verify_local.py").read_text(encoding="utf-8")
     assert "python scripts/verify_local.py --security" in workflow
+    assert "workflow_dispatch:" in workflow
     text = workflow
     assert '"ruff"' in verifier
     assert '"pytest"' in verifier
@@ -191,3 +192,10 @@ def test_colab_bootstrap_persists_a_private_production_secret_key():
     assert "chmod 600" in bootstrap
     assert "export SECRET_KEY=" in bootstrap
     assert "TALEFORGE_ACCESS_PIN" in bootstrap
+
+
+
+def test_codeql_workflow_can_be_manually_dispatched():
+    workflow = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
+    assert "security-events: write" in workflow
