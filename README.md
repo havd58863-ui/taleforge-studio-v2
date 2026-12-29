@@ -494,7 +494,7 @@ Everything lives in `.env` (see `.env.example`). Never commit it.
 | `DATABASE_URL` | `sqlite:///...` locally, `postgresql+psycopg2://...` in Docker |
 | `REDIS_URL` | Cache/queue (optional at boot) |
 | `MINIO_*` | Object storage for generated assets (optional) |
-| `KAGGLE_USERNAME`, `KAGGLE_KEY` | Research datasets (optional) |
+| `KAGGLE_API_TOKEN` or `KAGGLE_USERNAME` + `KAGGLE_KEY` | Research datasets (optional) |
 | `EMBEDDING_MODEL`, `VECTOR_DB_PATH`, `VECTOR_METADATA_PATH` | Vector search (optional) |
 | `OUTPUT_LANGUAGES`, `ALLOW_EXTRA_LANGUAGES` | Product language scope (EN/DE/ES by default) |
 | `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_THINK` | Writer; strict production locks `gemma4:31b-it-q4_K_M` on Ollama |
@@ -518,8 +518,9 @@ Everything lives in `.env` (see `.env.example`). Never commit it.
 ML/research/deployment extras (torch, faiss, opencv, Kaggle, Postgres/MinIO clients).
 
 ### GitHub Actions secrets
-Not required for the default CI (demo mode): `SECRET_KEY` (prod deploy), `DATABASE_URL` (prod),
-`HF_TOKEN` (optional image provider), `KAGGLE_USERNAME` / `KAGGLE_KEY` (optional research).
+Not required for default CI demo mode: `SECRET_KEY` (production deploy), `DATABASE_URL` (production),
+`HF_TOKEN` (private Hugging Face operations), and `KAGGLE_API_TOKEN` or legacy
+`KAGGLE_USERNAME` / `KAGGLE_KEY` (optional research).
 
 ---
 
@@ -548,8 +549,8 @@ qpdf, an ICC profile and optional EPUBCheck before installing `requirements-dev.
 * `secure_data/`, `vector_store/` and `output/` content is git-ignored (folders kept via README files)
 * Kaggle credentials are written to `~/.kaggle/kaggle.json` with `0600` permissions at use time
 * Set `APP_ENV=production` to enable secure cookies and disable debug
-* There is no public authentication layer yet — put the app behind a reverse proxy with auth
-  before exposing it, or add Flask-Login + RBAC before any multi-user use
+* The Studio has a single-operator PIN gate and private Tailscale deployment; it is not a multi-user service.
+  Do not expose it directly to the public internet. Multi-tenant accounts and RBAC remain future work.
 
 ## Repository hygiene
 
