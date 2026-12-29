@@ -53,10 +53,14 @@ class PublicationGateService:
         self.min_dpi = float(min_dpi)
         self.min_similarity = float(min_similarity)
 
-    def _page_mm(self, path: Path) -> tuple:
+    def _page_mm(
+        self, path: Path, page_metadata: Optional[Dict[str, Any]] = None
+    ) -> tuple:
         name = path.name.lower()
         if name.startswith("wide_"):
-            layout = PageLayoutService.build_spread_canvas_layout(trim_size=self.trim_size)
+            layout = PageLayoutService.build_spread_canvas_layout(
+                trim_size=self.trim_size, bleed_mm=KDP_BLEED_MM
+            )
             return layout.page_box_mm
         if name.startswith("cover_"):
             spec = PageLayoutService.build_cover_layout(
@@ -69,7 +73,12 @@ class PublicationGateService:
                 panel.width_mm + spec.bleed_mm,
                 panel.height_mm + 2 * spec.bleed_mm,
             )
-        layout = PageLayoutService.build_layout(trim_size=self.trim_size, page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
+        layout = PageLayoutService.build_interior_layout(
+            trim_size=self.trim_size,
+            side=str((page_metadata or {}).get("outer_side") or "right"),
+            page_type="full_bleed",
+            bleed_mm=KDP_BLEED_MM,
+        )
         return layout.page_box_mm
 
     @staticmethod
@@ -386,6 +395,8 @@ class PublicationGateService:
         story_images = (art_manifest_data or {}).get("story_images") or []
 
         def resolve_art_file(value: Any) -> Optional[Path]:
+            if isinstance(value, dict):
+                value = value.get("path")
             if not value:
                 return None
             candidate = Path(str(value))
@@ -399,6 +410,13 @@ class PublicationGateService:
 
         def art_file_exists(value: Any) -> bool:
             return resolve_art_file(value) is not None
+
+        story_image_metadata_by_path: Dict[Path, Dict[str, Any]] = {}
+        for image_entry in story_images:
+            if isinstance(image_entry, dict):
+                resolved_image = resolve_art_file(image_entry)
+                if resolved_image is not None:
+                    story_image_metadata_by_path[resolved_image] = image_entry
 
         checks["story_page_coverage"] = bool(
             type(expected_story_pages) is int
@@ -474,7 +492,9 @@ class PublicationGateService:
             try:
                 quality = QualityService.evaluate_image(
                     str(path),
-                    page_mm=self._page_mm(path),
+                    page_mm=self._page_mm(
+                        path, story_image_metadata_by_path.get(path.resolve())
+                    ),
                     target_dpi=self.min_dpi,
                     reference_image_path=(
                         str(chosen_reference) if chosen_reference is not None else None
