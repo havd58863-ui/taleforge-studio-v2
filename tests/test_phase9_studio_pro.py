@@ -441,5 +441,5 @@ def test_full_auto_art_stage_uses_book_trim_and_four_candidate_budget():
         Path(__file__).resolve().parents[1] / "app" / "services" / "studio_service.py"
     ).read_text(encoding="utf-8")
 
-    assert '"--trim", str(book.get("trim_size", "US_6_X_9"))' in source
+    assert '"--trim", str(book.get("trim_size", "US_8_5_X_8_5"))' in source
     assert '"--max-retries", str(params.get("max_image_retries", 3))' in source
