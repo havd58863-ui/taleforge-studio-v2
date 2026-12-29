@@ -27,9 +27,9 @@ jobs:
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       TALEFORGE_KAGGLE_SECRETS_DATASET: ${{ secrets.TALEFORGE_KAGGLE_SECRETS_DATASET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_LORA_REPO: ${{ secrets.HF_LORA_REPO || 'youssine/taleforge-loras' }}
-      HF_REPO_ID: ${{ secrets.HF_REPO_ID || 'youssine/taleforge-outputs' }}
-      HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'youssine/taleforge-references' }}
+      HF_LORA_REPO: ${{ secrets.HF_LORA_REPO || 'auto' }}
+      HF_REPO_ID: ${{ secrets.HF_REPO_ID || 'auto' }}
+      HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'auto' }}
       TALEFORGE_TARGET_CHARACTERS: ${{ github.event.inputs.characters || secrets.TALEFORGE_TARGET_CHARACTERS }}
       PYTHONUNBUFFERED: "1"
 
