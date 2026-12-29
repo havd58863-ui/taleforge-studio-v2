@@ -82,6 +82,24 @@ class RenderService:
         # kept for backwards compatibility with earlier integrations
         self.font = self.font_book.get("", bold=False) if self.font_book.has_unicode_fonts else None
 
+    def _safe_output_path(self, output_name: str) -> Path:
+        name = str(output_name or "").strip()
+        if (
+            not name
+            or name in {".", ".."}
+            or Path(name).is_absolute()
+            or "/" in name
+            or "\\" in name
+        ):
+            raise ValueError("output_name must be a simple filename")
+        root = self.output_dir.resolve()
+        target = (root / name).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("output_name escapes the render directory") from exc
+        return target
+
     # ------------------------------------------------------------------ helpers
     @property
     def _regular(self) -> str:
@@ -157,7 +175,7 @@ class RenderService:
         total_w = layout.page_box_mm[0] * mm
         total_h = layout.page_box_mm[1] * mm
 
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(str(path), pagesize=(total_w, total_h))
         self._metadata(c, title, author, subtitle, keywords="children's picture book, cover")
 
@@ -315,7 +333,7 @@ class RenderService:
             )
             wrap_image = tic_path
 
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(str(path), pagesize=(total_w, total_h))
         self._metadata(c, title, author, subtitle, keywords="children's picture book, cover wrap")
 
@@ -505,7 +523,7 @@ class RenderService:
             for i in range(len(pages))
         ]
 
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         first_w = layouts[0].page_box_mm[0] * mm
         first_h = layouts[0].page_box_mm[1] * mm
         c = canvas.Canvas(str(path), pagesize=(first_w, first_h))
@@ -614,7 +632,7 @@ class RenderService:
             self._layout(trim_size, (page_types[i] if page_types and i < len(page_types) else "single"), bleed_mm)
             for i in range(len(pages))
         ]
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(str(path), pagesize=(layouts[0].page_box_mm[0] * mm, layouts[0].page_box_mm[1] * mm))
         self._metadata(c, title or "Bilingual Storybook", subject="Bilingual children's picture book interior")
 
@@ -753,7 +771,7 @@ class RenderService:
         first_layout = layouts[0]
         page_w = first_layout.page_box_mm[0] * mm
         page_h = first_layout.page_box_mm[1] * mm
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(str(path), pagesize=(page_w, page_h))
         self._metadata(c, title or "Picture book", subject="Children's picture book interior — full bleed")
         overflow: List[Dict[str, Any]] = []
@@ -886,7 +904,7 @@ class RenderService:
         )
         page_w = layout.page_width_mm * mm
         page_h = layout.page_height_mm * mm
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(
             str(path), pagesize=(page_w, page_h),
             initialFontName=self._regular, initialFontSize=12,
@@ -1537,7 +1555,7 @@ class RenderService:
             unique_pages.append(page)
         pages = unique_pages
 
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(str(path), pagesize=(page_w, page_h))
         self._metadata(c, title or "Coloring book", subject="Children's coloring book interior")
 
@@ -1577,7 +1595,7 @@ class RenderService:
         total_w = layout.page_box_mm[0] * mm
         total_h = layout.page_box_mm[1] * mm
 
-        path = self.output_dir / output_name
+        path = self._safe_output_path(output_name)
         c = canvas.Canvas(str(path), pagesize=(total_w, total_h))
         self._metadata(c, "Coloring Book", subject="Children's coloring book interior")
 
