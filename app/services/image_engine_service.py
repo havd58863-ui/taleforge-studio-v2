@@ -838,6 +838,16 @@ class ImageEngineService:
         prompt_fingerprint = hashlib.sha256(
             json.dumps(prompt, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
         ).hexdigest()[:10]
+        if final_path.is_file():
+            rejected_dir = final_path.parent / ".rejected" / final_path.stem
+            rejected_dir.mkdir(parents=True, exist_ok=True)
+            stale_path = rejected_dir / (
+                f"stale_seed_{int(base_seed)}_{prompt_fingerprint}{suffix}"
+            )
+            if stale_path.exists():
+                stale_path.unlink()
+            shutil.move(str(final_path), str(stale_path))
+
         candidate_dir = (
             final_path.parent
             / ".candidates"
