@@ -21,8 +21,8 @@ class ImageFitService:
     def fit_to_page(
         source_image_path: str,
         output_image_path: str,
-        page_width_mm: float = 152.4,
-        page_height_mm: float = 228.6,
+        page_width_mm: float = 215.9,
+        page_height_mm: float = 215.9,
         bleed_mm: float = 3.0,
         safe_margin_mm: float = 12.0,
         dpi: int = 300,
@@ -136,7 +136,7 @@ class ImageFitService:
 
     @staticmethod
     def check_print_resolution(image_path: str, dpi: int = 300) -> dict:
-        """Estimate effective DPI for a US 6x9 page and flag print risk."""
+        """Estimate effective DPI for a US 8.5x8.5 page and flag print risk."""
         with Image.open(image_path) as img:
             w, h = img.size
         target_w_in = 6.0
