@@ -227,7 +227,7 @@ class PrepressService:
         source_image: str,
         side: str,
         output_path: str,
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         bleed_mm: float = KDP_BLEED_MM,
         safe_margin_mm: float = KDP_SAFE_MARGIN_MM,
     ) -> Dict[str, Any]:
