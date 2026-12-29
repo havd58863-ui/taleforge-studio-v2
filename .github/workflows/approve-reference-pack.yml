@@ -33,6 +33,7 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'auto' }}
       SOURCE_PATH: ${{ inputs.source_path }}
+      REVIEWER: ${{ github.actor }}
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Checkout
@@ -63,6 +64,6 @@ jobs:
           python scripts/approve_reference_pack.py \
             --source-path "$SOURCE_PATH" \
             --repo "$HF_REFERENCES_REPO" \
-            --reviewer "$GITHUB_ACTOR" \
+            --reviewer "$REVIEWER" \
             --confirm-references \
             --confirm-scenes
