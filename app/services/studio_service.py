@@ -1401,6 +1401,7 @@ class StudioService:
                     scene_item.get("physical_page", page.get("physical_page", page_number))
                 ),
                 "outer_side": scene_item.get("outer_side"),
+                "gutter_side": scene_item.get("gutter_side"),
                 "wide": bool(scene_item.get("wide")),
                 "path": str(image_path.resolve()),
             })
