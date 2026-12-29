@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from PIL import Image, ImageCms, ImageFilter, ImageOps
+from app.services.page_layout_service import KDP_BLEED_MM
 
 MM_PER_INCH = 25.4
 
