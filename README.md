@@ -81,7 +81,7 @@ The same stages remain individually scriptable:
 python scripts/ideate.py --demo --datasets secure_data/datasets   # idea -> market -> series -> brief
 python scripts/write_book.py --demo --out output/book.json        # brief -> manuscript -> editorial gate
 python scripts/generate_scenes.py --book output/book.json --engine sdxl
-python scripts/print_prep.py --image art.png --trim US_6_X_9
+python scripts/print_prep.py --image art.png --trim US_8_5_X_8_5
 python scripts/produce_book.py --book output/book.json --scenes output/art
 python scripts/preflight.py --pdf output/book/*_interior.pdf
 python scripts/produce_library.py                                 # 5 editions -> output/library/
@@ -377,15 +377,15 @@ curl 'localhost:5000/api/search?q=forest'
 All of these numbers live in **one** place: `app/services/page_layout_service.py`.
 `render_service` and `image_fit_service` read from it, so nothing can drift.
 
-* Trim sizes: `US_6_X_9` (default), `US_7_X_10`, `US_8_X_10`, `US_8_5_X_8_5`,
+* Trim sizes: `US_8_5_X_8_5` (default), `US_7_X_10`, `US_8_X_10`, `US_8_5_X_8_5`,
   `US_8_5_X_11`, `SQUARE_8`, `A5`, `A4`
-* Bleed: 3 mm (0.125") added on every side of the PDF page
+* Bleed: 3.175 mm (0.125") for KDP production added on every side of the PDF page
 * Safe margin: 12 mm (0.5") inside the trim — the text zone returned by
   `PromptService.text_area_for_page()`
 * Guides: dashed trim box drawn only when `guides: true` / `include_guides=True`
 * Page types: `single` (image 60% + text), `spread` (double width + gutter),
   `full_bleed` (artwork past the bleed line, text inside the safe area)
-* Validation: `PageLayoutService.validate()` flags bleed < 3 mm, dpi < 300,
+* Validation: `PageLayoutService.validate()` flags KDP bleed < 3.175 mm, dpi < 300,
   text blocks outside the safe area, artwork that misses the bleed
 * Images: 300 dpi, `Pillow` LANCZOS resampling, `ImageFitService` keeps the **full page**
   (it never crops the margins away) and can audit effective DPI
@@ -398,7 +398,7 @@ Full checklist with measurements: **`docs/QUALITY.md`**. Short version:
 * **Type**: Andika (literacy-optimised Latin) + Amiri (Naskh Arabic), embedded and subset.
   Justified setting, real hyphenation per language, widow control, 9 pt floor,
   and overflow returned as text instead of being silently clipped.
-* **Geometry**: 3 mm bleed, 12 mm safe margin, per-page sizes for single / spread /
+* **Geometry**: 3.175 mm KDP bleed, 12 mm safe margin, per-page sizes for single / spread /
   full-bleed, crop marks, trim guides.
 * **Wrap cover**: spine width = `pages × 0.0572 mm` (white) or `× 0.0635 mm` (cream),
   barcode clear area 2 × 1.2 in, spine text blocked below 100 pages.
