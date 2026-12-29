@@ -1,6 +1,6 @@
 """Preflight — check a finished PDF before it goes to KDP or IngramSpark.
 
-    python scripts/preflight.py --pdf interior.pdf --kind interior --trim US_6_X_9
+    python scripts/preflight.py --pdf interior.pdf --kind interior --trim US_8_5_X_8_5
     python scripts/preflight.py --pdf cover.pdf --kind cover --page-count 32
 
 Checks:
@@ -191,7 +191,7 @@ def _check_safe_margin(document: Any, safe_margin_mm: float, problems: List[str]
 def main() -> int:
     parser = argparse.ArgumentParser(description="PDF preflight for KDP/IngramSpark")
     parser.add_argument("--pdf", required=True)
-    parser.add_argument("--trim", default="US_6_X_9")
+    parser.add_argument("--trim", default="US_8_5_X_8_5")
     parser.add_argument("--kind", default="auto", choices=["auto", "interior", "cover"])
     parser.add_argument("--page-type", default="single")
     parser.add_argument("--page-count", type=int, default=32)
