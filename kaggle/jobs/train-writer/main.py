@@ -12,12 +12,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
 import zipfile
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 WORK = Path("/kaggle/working")
 INPUT = Path("/kaggle/input")
@@ -78,14 +79,68 @@ def _find_code_root() -> Path | None:
     return None
 
 
+def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
+    """Extract the private code archive without permitting ZIP path traversal."""
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve(strict=True)
+    with zipfile.ZipFile(archive_path) as archive:
+        members = archive.infolist()
+        if len(members) > 10000:
+            raise ValueError("code archive contains too many members")
+        if sum(item.file_size for item in members) > 8 * 1024 * 1024 * 1024:
+            raise ValueError("code archive exceeds the 8 GiB extraction limit")
+
+        planned = []
+        seen = set()
+        for member in members:
+            name = member.filename
+            if not name or chr(0) in name or chr(92) in name:
+                raise ValueError("code archive contains an invalid member path")
+            if name.startswith("/"):
+                raise ValueError("code archive contains an absolute path")
+            normalized = name[:-1] if member.is_dir() and name.endswith("/") else name
+            posix = PurePosixPath(normalized)
+            windows = PureWindowsPath(normalized)
+            parts = normalized.split("/")
+            if (
+                posix.is_absolute()
+                or windows.is_absolute()
+                or windows.drive
+                or any(part in {"", ".", ".."} for part in parts)
+            ):
+                raise ValueError("code archive contains an unsafe member path")
+            mode = (member.external_attr >> 16) & 0xFFFF
+            file_type = stat.S_IFMT(mode)
+            if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError("code archive contains a link or special file")
+            target = root.joinpath(*parts)
+            try:
+                resolved = target.resolve(strict=False)
+                resolved.relative_to(root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ValueError("code archive member escapes extraction root") from exc
+            key = str(resolved)
+            if key in seen:
+                raise ValueError("code archive contains duplicate paths")
+            seen.add(key)
+            planned.append((member, resolved, member.is_dir() or stat.S_ISDIR(mode)))
+
+        for member, target, is_dir in planned:
+            if is_dir:
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member, "r") as source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+
+
 def unpack_code() -> None:
     candidates = sorted(INPUT.glob("*/taleforge-code.zip"))
     if not candidates:
         candidates = sorted(INPUT.glob("*/*.zip"))
     if candidates:
         REPO.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(candidates[0]) as archive:
-            archive.extractall(REPO)
+        _safe_extract_zip(candidates[0], REPO)
         log(f"unpacked {candidates[0].name} into {REPO}")
         return
     source = _find_code_root()
