@@ -172,11 +172,17 @@ class ImagePromptCompiler:
                 f"background: {scene.get('background') or shot.get('background')}" if (scene.get("background") or shot.get("background")) else "",
             ] if part
         )
+        gutter_side = str(scene.get("gutter_side") or "").strip().lower()
+        gutter_directive = {
+            "left": "keep faces, hands and essential action clear of the left binding gutter",
+            "right": "keep faces, hands and essential action clear of the right binding gutter",
+        }.get(gutter_side, "")
         subject = ", ".join(
             part for part in [
                 summary,
                 shot_directive,
                 "centre gutter clear" if spread else "",
+                gutter_directive,
             ] if part
         )
         staging_text = ", ".join(
@@ -223,6 +229,8 @@ class ImagePromptCompiler:
             negative += ", clutter in the reserved text area, busy pattern behind the text panel"
         if spread:
             negative += ", important detail on the centre fold, face or hands at the gutter"
+        elif gutter_side in {"left", "right"}:
+            negative += f", faces, hands, text, or focal action inside the {gutter_side} binding gutter"
         if shot_type and shot_type != "close_up":
             negative += ", full-frame face, headshot, portrait filling the page, empty studio background, camera-facing pose"
         elif shot_type == "close_up":
