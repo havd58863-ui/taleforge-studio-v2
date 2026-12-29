@@ -114,11 +114,17 @@ def install_deps() -> None:
 
 def download_feedback() -> None:
     token = os.getenv("HF_TOKEN", "").strip()
-    repo = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data").strip()
+    repo = os.getenv("HF_WRITER_DATA_REPO", "auto").strip() or "auto"
     if token:
         try:
-            from huggingface_hub import hf_hub_download
+            from huggingface_hub import HfApi, hf_hub_download
 
+            api = HfApi(token=token)
+            if repo == "auto":
+                user = str(api.whoami().get("name") or "").strip()
+                if not user:
+                    raise RuntimeError("could not determine Hugging Face user for writer feedback")
+                repo = f"{user}/taleforge-writer-data"
             local = hf_hub_download(
                 repo_id=repo,
                 filename="writer_feedback.jsonl",
