@@ -153,12 +153,23 @@ class SceneQualityService:
                 or "extra character" in defects
                 or "duplicate character" in defects
             ):
-                names = item.get("characters") or failed_item.get("characters") or failure.get("expected_characters") or []
-                if isinstance(names, str):
-                    names = [names]
-                names = [str(value.get("name", "") if isinstance(value, dict) else value).strip()
-                         for value in names]
-                names = [name for name in names if name]
+                raw_names = []
+                for source in (
+                    item.get("characters"),
+                    failed_item.get("characters"),
+                    failure.get("expected_characters"),
+                ):
+                    if isinstance(source, str):
+                        raw_names.append(source)
+                    elif isinstance(source, list):
+                        raw_names.extend(source)
+                names = []
+                seen_names = set()
+                for value in raw_names:
+                    name = str(value.get("name", "") if isinstance(value, dict) else value).strip()
+                    if name and name.casefold() not in seen_names:
+                        seen_names.add(name.casefold())
+                        names.append(name)
                 cast_clause = (
                     f"show exactly {len(names)} story characters: {', '.join(names)}; "
                     "no additional people or story animals"
@@ -206,12 +217,27 @@ class SceneQualityService:
                 append_text(repair, "reason", "restore clothing and prop continuity")
 
             if "scene" in defects:
-                page_data = book_pages.get(failed_page) or book_pages.get(anchor_page) or {}
-                scene_text = str(
-                    page_data.get("scene") or page_data.get("text") or shot.get("focal_point") or ""
-                ).strip()
-                if scene_text:
-                    append_text(repair, "prompt_extra", f"depict this exact scene and action: {scene_text}")
+                scene_sources = [
+                    book_pages.get(anchor_page) or {},
+                    book_pages.get(failed_page) or {},
+                ]
+                scene_parts = []
+                for page_data in scene_sources:
+                    scene_text = str(
+                        page_data.get("scene") or page_data.get("text") or ""
+                    ).strip()
+                    if scene_text and scene_text not in scene_parts:
+                        scene_parts.append(scene_text)
+                if not scene_parts:
+                    focal = str(shot.get("focal_point") or "").strip()
+                    if focal:
+                        scene_parts.append(focal)
+                if scene_parts:
+                    append_text(
+                        repair,
+                        "prompt_extra",
+                        f"depict these exact story beats across the spread: {' | '.join(scene_parts)}",
+                    )
                 append_text(
                     repair,
                     "negative_extra",
