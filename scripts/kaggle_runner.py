@@ -28,6 +28,7 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from hf_revision import resolve_hf_revision
 DEFAULT_JOB = "full-auto"
 INCLUDE_TOP = {
     "app",
@@ -331,12 +332,20 @@ def _prepare_approved_reference_dataset(
     info = api.repo_info(repo_id=repo_id, repo_type="dataset")
     if getattr(info, "private", None) is not True:
         raise RuntimeError("approved reference repository must be private")
+    revision = resolve_hf_revision(
+        "HF_REFERENCES_REVISION",
+        repo_id=repo_id,
+        repo_type="dataset",
+        api=api,
+    )
+    os.environ["TALEFORGE_HF_REFERENCES_REVISION"] = revision
 
     snapshot = workdir / "approved-reference-snapshot"
     shutil.rmtree(snapshot, ignore_errors=True)
     snapshot_download(
         repo_id=repo_id,
         repo_type="dataset",
+        revision=revision,
         token=token,
         local_dir=str(snapshot),
         allow_patterns=[f"approved/{fingerprint}/**"],
@@ -432,6 +441,8 @@ def _prepare_kernel(
         "scene_probe": scene_probe,
         "exclude_niches": list(exclude_niches or []),
         "hf_references_repo": os.getenv("HF_REFERENCES_REPO", "").strip(),
+        "hf_references_revision": os.getenv("TALEFORGE_HF_REFERENCES_REVISION", "").strip(),
+        "strict_production": True,
         "hf_repo_id": os.getenv("HF_REPO_ID", "").strip(),
         "hf_writer_data_repo": os.getenv("HF_WRITER_DATA_REPO", "").strip(),
         "hf_lora_repo": os.getenv("HF_LORA_REPO", "").strip(),
