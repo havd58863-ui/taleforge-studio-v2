@@ -717,7 +717,7 @@ def test_secrets_dataset_defaults_to_resolved_kaggle_account():
 def test_runner_and_full_auto_kernel_reject_windows_style_archive_traversal(tmp_path):
     archive = tmp_path / "windows-traversal.zip"
     with zipfile.ZipFile(archive, "w") as bundle:
-        bundle.writestr(r"..\\..\\escaped.txt", "outside")
+        bundle.writestr(r"..\..\escaped.txt", "outside")
 
     extractors = [
         runner._safe_extract_zip,
