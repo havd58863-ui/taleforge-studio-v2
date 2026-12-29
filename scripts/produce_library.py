@@ -44,6 +44,7 @@ from app.services.llm_client import get_llm  # noqa: E402
 from app.services.metadata_service import MetadataService  # noqa: E402
 from app.services.placeholder_art_service import PlaceholderArtService  # noqa: E402
 from app.services.prepress_service import PrepressService  # noqa: E402
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService  # noqa: E402
 from app.services.render_service import RenderService  # noqa: E402
 from app.services.story_director_service import StoryDirectorService  # noqa: E402
 from app.services.story_writer_service import StoryWriterService  # noqa: E402
@@ -51,8 +52,12 @@ from app.services.story_writer_service import StoryWriterService  # noqa: E402
 AUTHOR = "TaleForge Studio"
 TRIM = "US_8_5_X_8_5"
 COLOR_TRIM = "US_8_5_X_8_5"
-PAGE_PX = (2625, 2625)          # 8.5x8.5 in + 0.125 in KDP bleed at 300 dpi
-SPREAD_PX = (5250, 2625)
+PAGE_PX = PageLayoutService.build_interior_layout(
+    TRIM, side="right", bleed_mm=KDP_BLEED_MM
+).page_px
+SPREAD_PX = PageLayoutService.build_spread_canvas_layout(
+    TRIM, bleed_mm=KDP_BLEED_MM
+).page_px
 IDEA = {
     "title": "Luna and the Lantern Forest",
     "setting": "A forest of lanterns at dusk",
