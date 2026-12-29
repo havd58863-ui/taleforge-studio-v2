@@ -41,6 +41,7 @@ def _valid_payload(**overrides):
         "focal_point_present": True,
         "style_match": True,
         "composition_ok": True,
+        "gutter_clear": True,
         "character_count": 2,
         "observed_shot_type": "wide",
         "face_area_ratio": 0.08,
@@ -339,6 +340,25 @@ def test_visual_review_rejects_critical_content_in_binding_gutter(tmp_path):
             "gutter_side": "left",
         },
         prompt={"positive": "storybook forest scene"},
+    )
+
+    assert result["passed"] is False
+    assert any("gutter_clear" in defect for defect in result["defects"])
+
+
+def test_visual_review_rejects_critical_content_on_spread_center_fold(tmp_path):
+    result = VisualReviewService(
+        llm=_FakeVisionLLM(_valid_payload(gutter_clear=False))
+    ).review_page(
+        _image(tmp_path / "spread.png"),
+        {
+            "page": 1,
+            "scene": "Maya and Noor cross the forest bridge",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+            "gutter_side": "center",
+        },
+        prompt={"positive": "panoramic picture-book spread"},
     )
 
     assert result["passed"] is False
