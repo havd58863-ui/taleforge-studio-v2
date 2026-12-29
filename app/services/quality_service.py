@@ -197,7 +197,7 @@ class QualityService:
         if not isinstance(relative_path, str) or not relative_path:
             raise ValueError("invalid_image_path")
         if (
-            "\\x00" in relative_path
+            chr(0) in relative_path
             or chr(92) in relative_path
             or ":" in relative_path
             or relative_path.startswith(("/", "~"))
