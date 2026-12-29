@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.config import strict_production_enabled
-from app.services.page_layout_service import PageLayoutService
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService
 from app.services.quality_service import QualityService
 
 GATE_KEYS = (
@@ -69,7 +69,7 @@ class PublicationGateService:
                 panel.width_mm + spec.bleed_mm,
                 panel.height_mm + 2 * spec.bleed_mm,
             )
-        layout = PageLayoutService.build_layout(trim_size=self.trim_size, page_type="full_bleed")
+        layout = PageLayoutService.build_layout(trim_size=self.trim_size, page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
         return layout.page_box_mm
 
     @staticmethod
