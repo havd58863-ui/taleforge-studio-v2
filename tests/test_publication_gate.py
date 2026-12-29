@@ -849,7 +849,6 @@ def test_manual_reference_approval_binds_fingerprint_to_exact_assets(tmp_path):
     }
     manifest_path.write_text(json.dumps(pending_manifest), encoding="utf-8")
     art = tmp_path / "art"
-    art.mkdir()
     reviews = []
     for page in (1, 2, 8):
         image = art / f"page_{page:03d}.png"
