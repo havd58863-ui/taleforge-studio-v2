@@ -702,3 +702,15 @@ def test_kernel_rejects_scene_probe_image_changed_after_human_approval(tmp_path)
         assert "scene" in str(exc).lower() or "image" in str(exc).lower()
     else:
         raise AssertionError("changed probe images must invalidate human approval")
+
+
+def test_secrets_dataset_defaults_to_resolved_kaggle_account():
+    module = _load_runner_module()
+
+    assert module._resolve_secrets_dataset("", "verified-owner") == (
+        "verified-owner/taleforge-secrets"
+    )
+    assert module._resolve_secrets_dataset(
+        "another-owner/private-secrets", "verified-owner"
+    ) == "another-owner/private-secrets"
+    assert module._resolve_secrets_dataset("", "") == ""
