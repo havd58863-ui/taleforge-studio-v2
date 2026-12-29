@@ -35,7 +35,7 @@ from app.services.book_structure_service import (  # noqa: E402
     BookStructureService,
 )
 from app.services.ebook_service import EbookService  # noqa: E402
-from app.services.page_layout_service import PageLayoutService  # noqa: E402
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService  # noqa: E402
 from app.services.placeholder_art_service import PlaceholderArtService  # noqa: E402
 from app.services.proofreading_service import (  # noqa: E402
     ProofreadingService, ProofreadingUnavailable,
@@ -301,7 +301,7 @@ def _placeholder_art(
 ) -> Tuple[List[Optional[str]], Optional[str], Dict[str, Optional[str]]]:
     folder.mkdir(parents=True, exist_ok=True)
     service = PlaceholderArtService(allow_in_strict=True)
-    page_layout = PageLayoutService.build_layout(trim_size=trim_size, page_type="full_bleed")
+    page_layout = PageLayoutService.build_layout(trim_size=trim_size, page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
     wide_layout = PageLayoutService.build_spread_canvas_layout(trim_size=trim_size)
     cover_spec = PageLayoutService.build_cover_layout(
         trim_size=trim_size,
@@ -491,7 +491,7 @@ def _run_main(report: Dict[str, Any]) -> int:
     parser.add_argument("--reference-seed", type=int, default=7000)
     parser.add_argument("--no-art", action="store_true", help="skip illustrations for a fast dry run")
     parser.add_argument("--engine", default="sdxl", choices=["sdxl", "flux", "midjourney", "dalle3", "generic"])
-    parser.add_argument("--trim", default="US_6_X_9")
+    parser.add_argument("--trim", default="US_8_5_X_8_5")
     parser.add_argument("--reading-direction", default="ltr", choices=["ltr", "rtl"])
     parser.add_argument("--max-spreads", type=int, default=2)
     parser.add_argument("--isbn", default=os.getenv("ISBN", ""))
