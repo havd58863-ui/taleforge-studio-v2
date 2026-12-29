@@ -115,4 +115,4 @@ def register_error_handlers(app: Flask) -> None:
     def unhandled(error):  # pragma: no cover - defensive
         db.session.rollback()
         app.logger.exception("Unhandled error: %s", error)
-        return jsonify({"error": "internal_server_error", "message": str(error)}), 500
+        return jsonify({"error": "internal_server_error", "message": "An unexpected error occurred"}), 500
