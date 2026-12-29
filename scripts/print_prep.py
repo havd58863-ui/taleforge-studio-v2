@@ -22,6 +22,7 @@ def main() -> int:
     parser.add_argument("--image", required=True)
     parser.add_argument("--trim", default="US_8_5_X_8_5")
     parser.add_argument("--page-type", default="full_bleed")
+    parser.add_argument("--outer-side", choices=["left", "right"], default="right")
     parser.add_argument("--mode", default="cover", choices=["cover", "contain"])
     parser.add_argument("--cmyk", action="store_true")
     parser.add_argument("--icc")
@@ -29,7 +30,7 @@ def main() -> int:
     args = parser.parse_args()
 
     create_app()
-    layout = PageLayoutService.build_layout(trim_size=args.trim, page_type=args.page_type, bleed_mm=KDP_BLEED_MM)
+    layout = PageLayoutService.build_interior_layout(trim_size=args.trim, side=args.outer_side, page_type=args.page_type, bleed_mm=KDP_BLEED_MM)
     result = PrintImageService().prepare(
         args.image, layout, args.out, mode=args.mode, cmyk=args.cmyk, icc_profile=args.icc
     )
