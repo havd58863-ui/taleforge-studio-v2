@@ -126,7 +126,7 @@ class EbookService:
         cover_image: Optional[str] = None,
         pages: Optional[Sequence[Dict[str, Any]]] = None,
         page_images: Optional[Sequence[Optional[str]]] = None,
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         reading_direction: str = "ltr",
         strict: Optional[bool] = None,
         image_quality: int = 80,
