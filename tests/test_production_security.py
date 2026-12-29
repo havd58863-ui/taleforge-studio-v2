@@ -5,6 +5,7 @@ from PIL import Image
 
 from app import create_app
 from app.config import TestingConfig
+from app.services.quality_service import QualityService
 
 
 class ProductionTestConfig(TestingConfig):
@@ -169,3 +170,32 @@ def test_quality_image_rejects_missing_non_image_and_directory_paths(
 
     assert response.status_code == 400
     assert response.get_json()["error"] in {"invalid_image_root", "invalid_image_path"}
+
+
+
+def test_quality_service_resolves_relative_images_only_inside_the_trusted_root(tmp_path):
+    root = tmp_path / "output"
+    root.mkdir()
+    valid = root / "valid.png"
+    Image.new("RGB", (64, 96), (120, 80, 40)).save(valid)
+
+    result = QualityService.evaluate_image_from_root(
+        "valid.png",
+        allowed_root=str(root),
+    )
+    assert result["image_sha256"]
+
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (64, 96), (120, 80, 40)).save(outside)
+    with pytest.raises(ValueError, match="invalid_image_path"):
+        QualityService.evaluate_image_from_root(
+            "../outside.png",
+            allowed_root=str(root),
+        )
+
+    (root / "escape.png").symlink_to(outside)
+    with pytest.raises(ValueError, match="invalid_image_path"):
+        QualityService.evaluate_image_from_root(
+            "escape.png",
+            allowed_root=str(root),
+        )
