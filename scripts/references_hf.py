@@ -5,7 +5,7 @@
       --manifest output/full-auto/references/reference_manifest.json
 
     HF_TOKEN=... python scripts/references_hf.py download \
-      --repo youssine/taleforge-references --out training/characters
+      --repo auto --out training/characters
 
 The training job reads ``training/characters/<slug>/`` so the weekly LoRA run
 uses the same approved views as the book that produced them.
