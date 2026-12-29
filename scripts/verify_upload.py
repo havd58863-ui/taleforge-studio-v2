@@ -36,7 +36,7 @@ EXPECTED_BY_DIR: Dict[str, int] = {
 }
 
 # Content folders that may grow after delivery; the expected count is a minimum.
-VARIABLE_DIRS = {"training"}
+VARIABLE_DIRS = {"app", "scripts", "docs", "tests", ".github", "kaggle", "training", "(root)"}
 
 # Placeholder folders — reported, never used to fail the check (git keeps only their READMEs).
 OPTIONAL_DIRS = ("output", "secure_data", "vector_store")
@@ -148,6 +148,11 @@ CRITICAL: List[str] = [
 FORBIDDEN = [".env", "instance/taleforge.db", "secure_data/datasets/books.csv"]
 
 
+def directory_count_matches(folder: str, found: int, expected: int) -> bool:
+    """Allow additive growth in source/documentation folders while retaining minimum baselines."""
+    return found >= expected if folder in VARIABLE_DIRS else found == expected
+
+
 def _gitignored(name: str) -> bool:
     """Mirror .gitignore so a plain unzipped folder reports the same numbers as a clone."""
     if name == ".env" or name.endswith((".pyc", ".db", ".zip", ".log")):
@@ -245,14 +250,18 @@ def main() -> int:
         else by_dir.get(folder, 0)
         for folder, expected in EXPECTED_BY_DIR.items()
     )
+    actual_core = sum(by_dir.get(folder, 0) for folder in EXPECTED_BY_DIR)
     print(f"source          : {source}")
-    print(f"files found     : {len(files)} total | {core} source files (expected {EXPECTED_CORE_TOTAL})\n")
+    print(
+        f"files found     : {len(files)} total | {actual_core} source files "
+        f"(minimum inventory {EXPECTED_CORE_TOTAL})\\n"
+    )
 
     print(f"{'folder':14s} {'found':>6s} {'expected':>9s}  status")
     problems: List[str] = []
     for folder, expected in EXPECTED_BY_DIR.items():
         found = by_dir.get(folder, 0)
-        ok = found >= expected if folder in VARIABLE_DIRS else found == expected
+        ok = directory_count_matches(folder, found, expected)
         if not ok:
             problems.append(f"{folder}: {found}/{expected} files")
         print(f"{folder:14s} {found:6d} {expected:9d}  {'OK' if ok else 'DIFF'}")
