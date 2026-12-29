@@ -1291,6 +1291,7 @@ class StudioService:
                 "--scene-manifest", str(project_dir / "scene_prompts.json"),
                 "--reference-manifest", str(project_dir / "references" / "reference_manifest.json"),
                 "--repair-rounds", "1",
+                "--max-retries", str(params.get("max_image_retries", 3)),
             ]
             code = self._run_command(command, logger, root)
             if code != 0 or not review_path.exists():
