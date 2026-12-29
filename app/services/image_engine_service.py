@@ -903,6 +903,8 @@ class ImageEngineService:
                 "score": score_value,
                 "gate": quality.get("gate") or {},
                 "notes": quality.get("notes") or [],
+                "quality": quality,
+                "result": result.to_dict(),
                 "selected": False,
             }
             attempts.append(record)
