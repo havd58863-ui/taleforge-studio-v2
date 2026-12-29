@@ -20,7 +20,7 @@ from app.services.idea_service import IdeaService
 from app.services.image_fit_service import ImageFitService
 from app.services.kaggle_service import KaggleService
 from app.services.metadata_service import MetadataService
-from app.services.page_layout_service import PageLayoutService
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService
 from app.services.multilingual_story_service import MultilingualStoryService
 from app.services.print_bundle_service import PrintBundleService
 from app.services.prompt_service import PromptService
@@ -264,7 +264,7 @@ def prompt_preview():
 def layout():
     payload = _payload() if request.method == "POST" else request.args.to_dict()
     trim_size = payload.get("trim_size", "US_8_5_X_8_5")
-    bleed = float(payload.get("bleed_mm", 3.0))
+    bleed = float(payload.get("bleed_mm", KDP_BLEED_MM))
     dpi = int(payload.get("dpi", 300))
 
     page_types = payload.get("page_types")
@@ -289,7 +289,7 @@ def cover_layout():
         trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
         page_count=int(payload.get("page_count", 32)),
         paper=payload.get("paper", "white"),
-        bleed_mm=float(payload.get("bleed_mm", 3.0)),
+        bleed_mm=float(payload.get("bleed_mm", KDP_BLEED_MM)),
         dpi=int(payload.get("dpi", 300)),
     )
     return jsonify(spec.to_dict())
@@ -500,7 +500,7 @@ def print_prepare():
     layout = PageLayoutService.build_layout(
         trim_size=payload.get("trim_size", "US_8_5_X_8_5"),
         page_type=payload.get("page_type", "full_bleed"),
-        bleed_mm=float(payload.get("bleed_mm", 3.0)),
+        bleed_mm=float(payload.get("bleed_mm", KDP_BLEED_MM)),
     )
     try:
         result = PrintImageService().prepare(
@@ -833,7 +833,7 @@ def images_fit():
         output_image or str(_out_dir() / "page_fitted.png"),
         float(payload.get("page_width_mm", 215.9)),
         float(payload.get("page_height_mm", 215.9)),
-        float(payload.get("bleed_mm", 3.0)),
+        float(payload.get("bleed_mm", KDP_BLEED_MM)),
         float(payload.get("safe_margin_mm", 12.0)),
         int(payload.get("dpi", 300)),
         payload.get("mode", "cover"),
