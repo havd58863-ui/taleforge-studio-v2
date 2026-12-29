@@ -30,6 +30,7 @@ REVIEW_SCHEMA = {
     "focal_point_present": "true when the planned focal point/action is visible",
     "style_match": "true when the medium, palette and line match the style bible",
     "composition_ok": "true when the framing follows the planned composition",
+    "gutter_clear": "true when faces, hands, text and focal action stay clear of the binding gutter",
     "character_count": "number of recurring named characters visible",
     "severity": "none | minor | major | critical",
     "defects": ["specific, actionable defect"],
@@ -112,12 +113,15 @@ class VisualReviewService:
             f"EXPECTED CHARACTERS (exact visible cast): {', '.join(expected_characters)} "
             f"(exactly {len(expected_characters)} characters)\n"
             f"PLANNED SHOT: {json.dumps(page.get('shot_spec') or {}, ensure_ascii=False)[:1400]}\n"
+            f"BINDING GUTTER: {page.get('gutter_side') or 'not applicable'}\n"
             f"ART DIRECTION: {json.dumps(prompt, ensure_ascii=False)[:1800]}\n"
             f"REQUIRED JSON SCHEMA: {json.dumps(REVIEW_SCHEMA, ensure_ascii=False)}\n"
             "Mark passed=false for identity drift, extra fingers, broken anatomy, "
             "wrong clothing, a missing story action, or a cluttered text quadrant. "
             "Compare the observed shot size and subject scale with PLANNED SHOT; "
             "a wide/medium page that becomes a portrait is a critical failure. "
+            "When BINDING GUTTER is left or right, set gutter_clear=false if a face, hand, "
+            "text or focal action intrudes into that binding area. "
             "character_count must exactly equal the expected visible cast; reject missing, "
             "duplicated or extra story characters. Every required boolean in the schema must "
             "be present and true for the page to pass. Use at most 1120 output tokens."
@@ -137,7 +141,7 @@ class VisualReviewService:
         for key in (
             "passed", "identity_match", "anatomy_ok", "clothing_ok",
             "scene_match", "text_area_clear", "environment_visible",
-            "focal_point_present", "style_match", "composition_ok",
+            "focal_point_present", "style_match", "composition_ok", "gutter_clear",
         ):
             if key in payload:
                 payload[key] = self._as_bool(payload[key])
@@ -160,6 +164,8 @@ class VisualReviewService:
         shot_type = str(shot.get("shot_type", "") or "").strip().lower().replace("-", "_")
         if shot_type != "close_up":
             required_checks.append("environment_visible")
+        if str(page.get("gutter_side") or "").lower() in {"left", "right"}:
+            required_checks.append("gutter_clear")
         for key in required_checks:
             if payload.get(key) is not True:
                 reason = "missing" if key not in payload else "failed"
@@ -396,6 +402,8 @@ class VisualReviewService:
                 "text": " | ".join(texts),
                 "shot_spec": shot_spec,
                 "expected_characters": cast,
+                "outer_side": primary_item.get("outer_side"),
+                "gutter_side": primary_item.get("gutter_side"),
             }
             prompt = primary_item.get("spec") or primary_page.get("art_direction")
             image = primary["image"]
