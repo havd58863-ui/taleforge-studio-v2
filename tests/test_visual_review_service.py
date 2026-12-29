@@ -1,0 +1,158 @@
+"""Fail-closed visual review tests for anatomy, identity and exact cast counts."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from PIL import Image
+
+from app.services.visual_review_service import VisualReviewService
+
+
+class _FakeVisionLLM:
+    available = True
+
+    def __init__(self, payload):
+        self.payload = payload
+        self.user_prompt = ""
+
+    def complete_vision(self, *args, **kwargs):
+        if len(args) > 1:
+            self.user_prompt = str(args[1])
+        else:
+            self.user_prompt = str(kwargs.get("user_prompt", ""))
+        return SimpleNamespace(
+            text=json.dumps(self.payload),
+            model="test-vision",
+            latency_ms=1,
+        )
+
+
+def _valid_payload(**overrides):
+    payload = {
+        "passed": True,
+        "identity_match": True,
+        "anatomy_ok": True,
+        "clothing_ok": True,
+        "scene_match": True,
+        "text_area_clear": True,
+        "environment_visible": True,
+        "focal_point_present": True,
+        "style_match": True,
+        "composition_ok": True,
+        "character_count": 2,
+        "observed_shot_type": "wide",
+        "face_area_ratio": 0.08,
+        "subject_area_ratio": 0.18,
+        "defects": [],
+        "notes": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _image(path: Path) -> Path:
+    Image.new("RGB", (96, 96), (120, 80, 40)).save(path)
+    return path
+
+
+def test_visual_review_rejects_anatomy_failure_even_when_model_claims_passed(tmp_path):
+    llm = _FakeVisionLLM(_valid_payload(anatomy_ok=False))
+    service = VisualReviewService(llm=llm)
+    result = service.review_page(
+        {
+            "page": 1,
+            "scene": "Maya and Noor cross the forest bridge",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        _image(tmp_path / "page.png"),
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert any("anatomy_ok" in defect for defect in result["defects"])
+
+
+def test_visual_review_rejects_missing_required_boolean_checks(tmp_path):
+    payload = _valid_payload()
+    payload.pop("identity_match")
+    llm = _FakeVisionLLM(payload)
+    result = VisualReviewService(llm=llm).review_page(
+        {
+            "page": 1,
+            "scene": "Maya crosses the forest bridge",
+            "expected_characters": ["Maya"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        _image(tmp_path / "page.png"),
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert any("identity_match" in defect for defect in result["defects"])
+
+
+def test_visual_review_rejects_wrong_character_count(tmp_path):
+    llm = _FakeVisionLLM(_valid_payload(character_count=1))
+    result = VisualReviewService(llm=llm).review_page(
+        {
+            "page": 1,
+            "scene": "Maya and Noor cross the forest bridge",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        _image(tmp_path / "page.png"),
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert result["expected_character_count"] == 2
+    assert result["observed_character_count"] == 1
+
+
+def test_visual_review_requires_expected_cast_and_exact_shot_metadata(tmp_path):
+    payload = _valid_payload()
+    payload.pop("observed_shot_type")
+    result = VisualReviewService(llm=_FakeVisionLLM(payload)).review_page(
+        {
+            "page": 1,
+            "scene": "Maya crosses the forest bridge",
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        _image(tmp_path / "page.png"),
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert any("expected character" in defect.lower() for defect in result["defects"])
+    assert any("observed_shot_type" in defect for defect in result["defects"])
+
+
+def test_review_book_uses_scene_manifest_cast_as_expected_characters(tmp_path):
+    art_dir = tmp_path / "art"
+    art_dir.mkdir()
+    _image(art_dir / "page_001.png")
+    manifest = {
+        "items": [
+            {
+                "page": 1,
+                "filename": "page_001.png",
+                "characters": ["Maya", "Noor"],
+                "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+                "spec": {"positive": "storybook forest bridge"},
+            }
+        ]
+    }
+    llm = _FakeVisionLLM(_valid_payload())
+    result = VisualReviewService(llm=llm).review_book(
+        {"title": "Forest Bridge", "pages": [{"page": 1, "scene": "Maya and Noor cross"}]},
+        art_dir,
+        scene_manifest=manifest,
+    )
+
+    assert result["passed"] is True
+    assert result["pages"][0]["expected_character_count"] == 2
+    assert "Maya, Noor" in llm.user_prompt
