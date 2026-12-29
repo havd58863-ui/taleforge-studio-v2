@@ -712,3 +712,22 @@ def test_secrets_dataset_defaults_to_resolved_kaggle_account():
         "another-owner/private-secrets", "verified-owner"
     ) == "another-owner/private-secrets"
     assert runner._resolve_secrets_dataset("", "") == ""
+
+
+def test_runner_and_full_auto_kernel_reject_windows_style_archive_traversal(tmp_path):
+    archive = tmp_path / "windows-traversal.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(r"..\\..\\escaped.txt", "outside")
+
+    extractors = [
+        runner._safe_extract_zip,
+        _load_full_auto_kernel()._safe_extract_zip,
+    ]
+    for index, extract in enumerate(extractors):
+        destination = tmp_path / f"extract-{index}"
+        try:
+            extract(archive, destination)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Windows-style traversal paths must be rejected")
