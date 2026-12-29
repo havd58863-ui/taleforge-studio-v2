@@ -442,7 +442,7 @@ def _prepare_kernel(
         "exclude_niches": list(exclude_niches or []),
         "hf_references_repo": os.getenv("HF_REFERENCES_REPO", "").strip(),
         "hf_references_revision": os.getenv("TALEFORGE_HF_REFERENCES_REVISION", "").strip(),
-        "strict_production": True,
+        "strict_production": not demo and not scene_probe and not story_only,
         "hf_repo_id": os.getenv("HF_REPO_ID", "").strip(),
         "hf_writer_data_repo": os.getenv("HF_WRITER_DATA_REPO", "").strip(),
         "hf_lora_repo": os.getenv("HF_LORA_REPO", "").strip(),
