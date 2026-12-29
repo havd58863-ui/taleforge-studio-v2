@@ -400,8 +400,9 @@ class VisualReviewService:
             }
             prompt = primary_item.get("spec") or primary_page.get("art_direction")
             image = primary["image"]
+            raw_attempts = list(primary_item.get("attempts") or [])
             candidate_entries = []
-            for attempt_index, attempt_record in enumerate(primary_item.get("attempts") or []):
+            for attempt_index, attempt_record in enumerate(raw_attempts):
                 if attempt_record.get("passed") is not True:
                     continue
                 candidate_value = attempt_record.get("path")
@@ -422,7 +423,7 @@ class VisualReviewService:
                     "path": candidate_path,
                     "record": attempt_record,
                 })
-            if not candidate_entries:
+            if not candidate_entries and not raw_attempts:
                 candidate_entries = [{"attempt": 0, "score": 0.0, "path": image}]
             candidate_entries.sort(key=lambda entry: (-entry["score"], entry["attempt"]))
 
@@ -474,7 +475,7 @@ class VisualReviewService:
                     "image": str(image),
                     "passed": False,
                     "skipped": False,
-                    "defects": ["no reviewable image candidate"],
+                    "defects": ["no numeric quality-passing image candidate is available"],
                     "expected_characters": cast,
                     "expected_character_count": len(cast),
                 }
