@@ -40,6 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
+      APP_ENV: production
+      STRICT_PRODUCTION: "true"
+      HF_REFERENCES_REVISION: ${{ vars.HF_REFERENCES_REVISION || ''} }
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       TALEFORGE_OLLAMA_SHELF_DATASET: ${{ secrets.TALEFORGE_OLLAMA_SHELF_DATASET }}
