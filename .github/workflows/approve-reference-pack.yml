@@ -32,7 +32,7 @@ jobs:
     env:
       APP_ENV: production
       STRICT_PRODUCTION: "true"
-      HF_REFERENCES_SOURCE_REVISION: ${{ vars.HF_REFERENCES_SOURCE_REVISION || ''} }
+      HF_REFERENCES_SOURCE_REVISION: ${{ vars.HF_REFERENCES_SOURCE_REVISION || '' }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_REFERENCES_REPO: ${{ secrets.HF_REFERENCES_REPO || 'auto' }}
       SOURCE_PATH: ${{ inputs.source_path }}
