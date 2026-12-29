@@ -129,6 +129,13 @@ class ArtPipelineService:
         }.get(shot_type, 0.50)
         return round(scale, 2)
 
+    @staticmethod
+    def _outer_side_for_page(physical_page: int, reading_direction: str = "ltr") -> str:
+        """Return the outside edge for a physical page in LTR or RTL books."""
+        odd_page = int(physical_page) % 2 == 1
+        rtl = str(reading_direction or "ltr").lower() == "rtl"
+        return "left" if odd_page == rtl else "right"
+
     def compile_scene_prompts(
         self,
         book: Dict[str, Any],
@@ -152,8 +159,13 @@ class ArtPipelineService:
             book, reference_manifest, reference_sheet_path, output_dir
         )
         color_script = self.art_direction.build(book)
-        layout = PageLayoutService.build_layout(trim_size=trim_size, page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
-        wide_layout = PageLayoutService.build_spread_canvas_layout(trim_size=trim_size)
+        reading_direction = str(book.get("reading_direction") or "ltr").lower()
+        layout = PageLayoutService.build_interior_layout(
+            trim_size=trim_size, side="right", page_type="full_bleed", bleed_mm=KDP_BLEED_MM
+        )
+        wide_layout = PageLayoutService.build_spread_canvas_layout(
+            trim_size=trim_size, bleed_mm=KDP_BLEED_MM
+        )
         book_pages = list(book.get("pages", []))
         spread_pages = [page for page in book_pages if page.get("spread") in ("left", "right")]
         story_pages = [page for page in book_pages if page.get("scene")]
@@ -291,6 +303,13 @@ class ArtPipelineService:
                 spread=False, text_position=str(page.get("text_position", "") or ""),
                 characters=characters,
             )
+            outer_side = self._outer_side_for_page(physical_page, reading_direction)
+            page_layout = PageLayoutService.build_interior_layout(
+                trim_size=trim_size,
+                side=outer_side,
+                page_type="full_bleed",
+                bleed_mm=KDP_BLEED_MM,
+            )
             scene_reference = self.consistency.resolve_page(
                 book, [str(c.get("name", "")) for c in present], shot.shot_type,
                 consistency, output_dir,
@@ -322,8 +341,8 @@ class ArtPipelineService:
                 style_bible,
                 present,
                 engine=engine_name,
-                width_px=layout.page_px[0],
-                height_px=layout.page_px[1],
+                width_px=page_layout.page_px[0],
+                height_px=page_layout.page_px[1],
                 reference_image_path=scene_reference.get("path") or reference_sheet_path,
                 seed=seed,
                 identity_method=identity_method,
@@ -338,6 +357,7 @@ class ArtPipelineService:
                 "physical_page": physical_page,
                 "spread": spread,
                 "wide": False,
+                "outer_side": outer_side,
                 "beat": page.get("beat"),
                 "seed": seed,
                 "reference_image_path": scene_reference.get("path") or reference_sheet_path,
@@ -649,7 +669,16 @@ class ArtPipelineService:
                 "identity_method": method,
                 "ip_adapter_scale": item.get("ip_adapter_scale"),
             }
-            target_layout = wide_layout if item.get("wide") else layout
+            target_layout = (
+                wide_layout
+                if item.get("wide")
+                else PageLayoutService.build_interior_layout(
+                    trim_size=trim_size,
+                    side=str(item.get("outer_side") or "right"),
+                    page_type="full_bleed",
+                    bleed_mm=KDP_BLEED_MM,
+                )
+            )
             filename = item.get("filename") or f"page_{page_number:03d}.png"
             try:
                 result = self.engine.generate_with_quality(
