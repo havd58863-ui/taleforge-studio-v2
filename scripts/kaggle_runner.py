@@ -654,6 +654,17 @@ def _upload_private_diagnostics(folder: Path, repo_id: str, category: str = "dia
     )
     return f"https://huggingface.co/datasets/{repo_id}/tree/main/{category}/{stamp}"
 
+def _resolve_secrets_dataset(configured: str, username: str) -> str:
+    """Resolve the optional private kernel-secrets dataset for training jobs."""
+    value = (configured or "").strip()
+    if not value:
+        return ""
+    if value.lower() == "auto":
+        owner = (username or "").strip()
+        return f"{owner}/taleforge-secrets" if owner else ""
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a TaleForge job on Kaggle")
     parser.add_argument("--job", default=DEFAULT_JOB, help="job folder under kaggle/jobs")
@@ -763,8 +774,9 @@ def main() -> int:
         if approved_reference_dataset not in args.extra_dataset:
             args.extra_dataset.append(approved_reference_dataset)
 
+    secrets_dataset = _resolve_secrets_dataset(args.secrets_dataset, username)
     stage, kernel_id = _prepare_kernel(
-        workdir, job_dir, username, code_dataset, args.secrets_dataset.strip(), args.gpu,
+        workdir, job_dir, username, code_dataset, secrets_dataset, args.gpu,
         extra_datasets=args.extra_dataset, story_only=args.story_only,
         scene_probe=args.scene_probe, exclude_niches=exclude_niches,
         approved_reference_fingerprint=reference_fingerprint,
