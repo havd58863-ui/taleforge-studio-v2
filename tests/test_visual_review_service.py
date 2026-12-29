@@ -25,7 +25,8 @@ class _FakeVisionLLM:
             self.user_prompt = str(args[1])
         else:
             self.user_prompt = str(kwargs.get("user_prompt", ""))
-        return SimpleNamespace(text=json.dumps(self.payload), model="test-vision", latency_ms=1)
+        payload = self.payload.pop(0) if isinstance(self.payload, list) else self.payload
+        return SimpleNamespace(text=json.dumps(payload), model="test-vision", latency_ms=1)
 
 
 def _valid_payload(**overrides):
@@ -221,3 +222,54 @@ def test_visual_review_rejects_portrait_scale_in_a_planned_wide_scene(tmp_path):
     assert result["passed"] is False
     assert any("portrait guard" in defect for defect in result["defects"])
     assert any("subject too dominant" in defect for defect in result["defects"])
+
+
+
+def test_review_book_checks_candidates_until_first_visual_pass_and_selects_it(tmp_path):
+    art_dir = tmp_path / "art"
+    art_dir.mkdir()
+    final_image = art_dir / "page_001.png"
+    candidate_one = art_dir / ".candidates" / "page_001" / "candidate_01.png"
+    candidate_two = art_dir / ".candidates" / "page_001" / "candidate_02.png"
+    candidate_one.parent.mkdir(parents=True)
+    Image.new("RGB", (96, 96), (200, 20, 20)).save(candidate_one)
+    Image.new("RGB", (96, 96), (20, 200, 20)).save(candidate_two)
+    Image.new("RGB", (96, 96), (10, 10, 10)).save(final_image)
+    manifest = {
+        "items": [
+            {
+                "page": 1,
+                "filename": "page_001.png",
+                "characters": ["Maya", "Noor"],
+                "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+                "spec": {"positive": "Maya and Noor cross the forest bridge"},
+                "attempts": [
+                    {"attempt": 1, "path": str(candidate_one), "passed": True, "score": 92},
+                    {"attempt": 2, "path": str(candidate_two), "passed": True, "score": 84},
+                ],
+            }
+        ]
+    }
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    llm = _FakeVisionLLM([
+        _valid_payload(anatomy_ok=False),
+        _valid_payload(),
+    ])
+
+    result = VisualReviewService(llm=llm).review_book(
+        {
+            "title": "Forest Bridge",
+            "pages": [{"page": 1, "scene": "Maya and Noor cross", "text": "They cross together."}],
+        },
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    updated_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert result["passed"] is True
+    assert llm.calls == 2
+    assert final_image.read_bytes() == candidate_two.read_bytes()
+    assert result["pages"][0]["selected_candidate"] == str(candidate_two)
+    assert result["pages"][0]["candidate_count_reviewed"] == 2
+    assert updated_manifest["items"][0]["selected_candidate"] == str(candidate_two)
