@@ -418,8 +418,8 @@ class EbookService:
                     raise EbookValidationError(f"EPUB trim crop is outside image bounds: {source}")
             else:
                 image = image.crop((x0, y0, x1, y1))
-        elif split_side in ("left", "right") and crop_box is None:
-            # Backward-compatible split for non-strict legacy callers.
+        elif split_side in ("left", "right") and (crop_box is None or not layout_matches):
+            # Backward-compatible split for non-strict legacy callers with old-sized spreads.
             width, height = image.size
             half = width // 2
             box = (0, 0, half, height) if split_side == "left" else (width - half, 0, width, height)
