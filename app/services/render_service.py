@@ -17,7 +17,6 @@ from reportlab.pdfgen import canvas
 
 from app.services.fonts import FontBook, get_font_book
 from app.services.page_layout_service import (
-    DEFAULT_BLEED_MM,
     DEFAULT_DPI,
     KDP_BLEED_MM,
     KDP_GUTTER_MM,
@@ -165,7 +164,7 @@ class RenderService:
         author: str = "",
         output_name: str = "cover.pdf",
         trim_size: str = "US_8_5_X_8_5",
-        bleed_mm: float = DEFAULT_BLEED_MM,
+        bleed_mm: float = KDP_BLEED_MM,
         include_guides: bool = False,
         accent: Any = ACCENT,
         crop_marks: bool = False,
@@ -504,7 +503,7 @@ class RenderService:
         output_name: str = "storybook.pdf",
         title: str = "",
         trim_size: str = "US_8_5_X_8_5",
-        bleed_mm: float = DEFAULT_BLEED_MM,
+        bleed_mm: float = KDP_BLEED_MM,
         page_images: Optional[List[Optional[str]]] = None,
         page_types: Optional[List[str]] = None,
         include_guides: bool = False,
@@ -612,7 +611,7 @@ class RenderService:
         output_name: str = "bilingual_book.pdf",
         title: str = "",
         trim_size: str = "US_8_5_X_8_5",
-        bleed_mm: float = DEFAULT_BLEED_MM,
+        bleed_mm: float = KDP_BLEED_MM,
         page_types: Optional[List[str]] = None,
         page_images: Optional[List[Optional[str]]] = None,
         language_primary: str = "en",
@@ -1531,7 +1530,7 @@ class RenderService:
         output_name: str = "coloring_book.pdf",
         title: str = "",
         trim_size: str = "US_8_5_X_8_5",
-        bleed_mm: float = DEFAULT_BLEED_MM,
+        bleed_mm: float = KDP_BLEED_MM,
     ) -> str:
         """Title page + one line-art page per illustration, full page, KDP-friendly."""
         layout = self._layout(trim_size, "full_bleed", bleed_mm)
