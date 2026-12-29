@@ -88,6 +88,11 @@ def load_job_config() -> None:
                 "TALEFORGE_APPROVED_REFERENCE_DATASET",
                 str(payload["approved_reference_dataset"]),
             )
+        if payload.get("hf_references_revision"):
+            os.environ["HF_REFERENCES_REVISION"] = str(payload["hf_references_revision"]).strip()
+        if payload.get("strict_production") is True:
+            os.environ["STRICT_PRODUCTION"] = "true"
+            os.environ["APP_ENV"] = "production"
 
 
 def load_attached_secrets() -> None:
