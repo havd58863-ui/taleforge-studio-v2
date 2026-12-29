@@ -11,6 +11,8 @@ verification gate and blocks a new release until it passes again.
 
 - A trade picture book is **32 pages**: 4 front-matter pages, 24 story pages,
   and 4 back-matter pages.
+- Default trim is `US_8_5_X_8_5` (215.9 × 215.9 mm); an explicit per-book trim overrides it.
+- Production geometry uses KDP bleed of **3.175 mm per edge** and 300 DPI; generic legacy layout defaults remain available for non-production use.
 - `StoryDirectorService.build_trade_brief()` produces the 24-page story brief.
 - `BookStructureService` owns the 32-page structure and spread placement.
 - `RenderService.render_picture_book_pdf()` renders the full-bleed interior.
