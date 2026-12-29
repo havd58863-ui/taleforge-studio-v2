@@ -272,7 +272,7 @@ def _approve_and_upload(args: argparse.Namespace) -> tuple[str, str]:
         persisted_approval.setdefault("approval", {})["source_hf_repo_id"] = repo_id
         persisted_approval["approval"]["source_hf_revision"] = revision
         manifest_path.write_text(
-            json.dumps(persisted_approval, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(persisted_approval, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         fingerprint = approved["approval"]["pack_fingerprint"]
