@@ -17,8 +17,10 @@ class _FakeVisionLLM:
     def __init__(self, payload):
         self.payload = payload
         self.user_prompt = ""
+        self.calls = 0
 
     def complete_vision(self, *args, **kwargs):
+        self.calls += 1
         if len(args) > 1:
             self.user_prompt = str(args[1])
         else:
@@ -153,3 +155,51 @@ def test_review_book_uses_scene_manifest_cast_as_expected_characters(tmp_path):
     assert result["passed"] is True
     assert result["pages"][0]["expected_character_count"] == 2
     assert "Maya, Noor" in llm.user_prompt
+
+
+
+def test_spread_visual_review_uses_one_call_and_the_union_of_both_pages_cast(tmp_path):
+    art_dir = tmp_path / "art"
+    art_dir.mkdir()
+    _image(art_dir / "spread_001_002.png")
+    manifest = {
+        "items": [
+            {
+                "page": 1,
+                "filename": "spread_001_002.png",
+                "characters": ["Maya"],
+                "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+                "spec": {"positive": "Maya opens the lantern"},
+            },
+            {
+                "page": 2,
+                "filename": "spread_001_002.png",
+                "reuse_page": 1,
+                "characters": ["Maya", "Noor"],
+                "spec": {"positive": "Noor joins Maya"},
+            },
+        ]
+    }
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    llm = _FakeVisionLLM(_valid_payload())
+    result = VisualReviewService(llm=llm).review_book(
+        {
+            "title": "Lantern",
+            "pages": [
+                {"page": 1, "scene": "Maya opens the lantern", "text": "Maya opens it."},
+                {"page": 2, "scene": "Noor joins Maya", "text": "Noor joins her."},
+            ],
+        },
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    assert result["passed"] is True
+    assert result["reviewed"] == 2
+    assert len(result["pages"]) == 2
+    assert llm.calls == 1
+    assert all(page["expected_character_count"] == 2 for page in result["pages"])
+    assert all(page["spread_pages"] == [1, 2] for page in result["pages"])
+    assert "Maya opens the lantern" in llm.user_prompt
+    assert "Noor joins Maya" in llm.user_prompt
