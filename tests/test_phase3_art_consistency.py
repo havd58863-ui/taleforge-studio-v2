@@ -15,6 +15,7 @@ from app.services.character_reference_service import CharacterReferenceService
 from app.services.image_engine_service import (
     GenerationResult,
     ImageEngineService,
+    QualityGateError,
     _enable_vae_slicing,
 )
 from app.services.image_prompt_compiler import ImagePromptCompiler
@@ -826,3 +827,30 @@ def test_generate_with_quality_produces_four_candidates_and_selects_best_passing
     assert sum(1 for attempt in result["attempts"] if attempt["selected"]) == 1
     assert output.is_file()
     assert all(Path(attempt["path"]).is_file() for attempt in result["attempts"])
+
+
+
+def test_generate_with_quality_fails_closed_after_all_four_candidates(tmp_path, monkeypatch):
+    def reject_candidate(image_path, **kwargs):
+        return {
+            "file": str(image_path),
+            "passed": False,
+            "score": {"overall": 0.0},
+            "gate": {"resolution_ok": False, "print_score_ok": False},
+            "metrics": {},
+            "notes": ["deliberately rejected"],
+        }
+
+    monkeypatch.setattr(QualityService, "evaluate_image", staticmethod(reject_candidate))
+    output = tmp_path / "page_002.png"
+    with pytest.raises(QualityGateError) as exc:
+        _ReferenceEngine().generate_with_quality(
+            {"width_px": 1800, "height_px": 2700},
+            str(output),
+            seed=9100,
+            max_retries=3,
+        )
+
+    assert len(exc.value.attempts) == 4
+    assert all(Path(item["path"]).is_file() for item in exc.value.attempts)
+    assert not output.exists()
