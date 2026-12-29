@@ -681,6 +681,8 @@ class ArtPipelineService:
                 "image": result["result"],
                 "quality": result["quality"],
                 "attempts": result["attempts"],
+                "candidate_count": result.get("candidate_count", len(result["attempts"])),
+                "selected_candidate": result.get("selected_candidate"),
             })
 
         covers: Optional[Dict[str, Any]] = None
