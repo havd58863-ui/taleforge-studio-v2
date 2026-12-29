@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 from app.config import strict_production_enabled
 from app.services.fonts import get_font_book
-from app.services.page_layout_service import PageLayoutService
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService
 
 XML_DECL = '<?xml version="1.0" encoding="utf-8"?>'
 XHTML_NS = "http://www.w3.org/1999/xhtml"
@@ -173,9 +173,23 @@ class EbookService:
         )
 
         fonts = EbookService._font_assets()
+        cover_side = "left" if direction == "rtl" else "right"
+        cover_layout = PageLayoutService.build_interior_layout(
+            trim_size=trim_size,
+            side=cover_side,
+            page_type="full_bleed",
+            bleed_mm=KDP_BLEED_MM,
+        )
         cover_bytes = EbookService._cover_bytes(
-            cover_image, title, author, viewport, strict=strict,
-            quality=image_quality, max_bytes=image_budget,
+            cover_image,
+            title,
+            author,
+            viewport,
+            strict=strict,
+            quality=image_quality,
+            max_bytes=image_budget,
+            crop_box=cover_layout.trim_box_px,
+            expected_size=cover_layout.page_px,
         )
         images: Dict[str, bytes] = {"images/cover.jpg": cover_bytes}
         page_image_hrefs: List[Optional[str]] = []
@@ -190,9 +204,40 @@ class EbookService:
                         if neighbour and Path(neighbour).exists() and Path(neighbour).resolve() == Path(image_path).resolve():
                             split_side = str(page.get("spread"))
                 href = f"images/page-{index:03d}.jpg"
+                if split_side in ("left", "right"):
+                    spread_layout = PageLayoutService.build_spread_canvas_layout(
+                        trim_size=trim_size, bleed_mm=KDP_BLEED_MM
+                    )
+                    x0, y0, x1, y1 = spread_layout.trim_box_px
+                    half_width = (x1 - x0) // 2
+                    crop_box = (
+                        (x0, y0, x0 + half_width, y1)
+                        if split_side == "left"
+                        else (x0 + half_width, y0, x1, y1)
+                    )
+                    expected_size = spread_layout.page_px
+                else:
+                    physical_page = int(page.get("page", index) or index)
+                    odd_page = physical_page % 2 == 1
+                    rtl = direction == "rtl"
+                    outer_side = "left" if odd_page == rtl else "right"
+                    page_layout = PageLayoutService.build_interior_layout(
+                        trim_size=trim_size,
+                        side=outer_side,
+                        page_type="full_bleed",
+                        bleed_mm=KDP_BLEED_MM,
+                    )
+                    crop_box = page_layout.trim_box_px
+                    expected_size = page_layout.page_px
                 images[href] = EbookService._image_bytes(
-                    image_path, viewport, split_side=split_side,
-                    quality=image_quality, max_bytes=image_budget,
+                    image_path,
+                    viewport,
+                    split_side=split_side,
+                    quality=image_quality,
+                    max_bytes=image_budget,
+                    crop_box=crop_box,
+                    expected_size=expected_size,
+                    strict=strict,
                 )
             page_image_hrefs.append(href)
 
@@ -344,10 +389,33 @@ class EbookService:
         split_side: Optional[str] = None,
         quality: int = 80,
         max_bytes: Optional[int] = None,
+        crop_box: Optional[Tuple[int, int, int, int]] = None,
+        expected_size: Optional[Tuple[int, int]] = None,
+        strict: bool = False,
     ) -> bytes:
         with Image.open(source) as handle:
             image = ImageOps.exif_transpose(handle).convert("RGB")
-        if split_side in ("left", "right"):
+        layout_matches = True
+        if expected_size is not None:
+            layout_matches = (
+                abs(image.width - expected_size[0]) <= 1
+                and abs(image.height - expected_size[1]) <= 1
+            )
+            if strict and not layout_matches:
+                raise EbookValidationError(
+                    f"EPUB image geometry mismatch for {source}: "
+                    f"expected {expected_size[0]}x{expected_size[1]}, "
+                    f"received {image.width}x{image.height}"
+                )
+        if crop_box is not None and layout_matches:
+            x0, y0, x1, y1 = crop_box
+            if x0 < 0 or y0 < 0 or x1 > image.width or y1 > image.height or x1 <= x0 or y1 <= y0:
+                if strict:
+                    raise EbookValidationError(f"EPUB trim crop is outside image bounds: {source}")
+            else:
+                image = image.crop(crop_box)
+        elif split_side in ("left", "right") and crop_box is None:
+            # Backward-compatible split for non-strict legacy callers.
             width, height = image.size
             half = width // 2
             box = (0, 0, half, height) if split_side == "left" else (width - half, 0, width, height)
@@ -365,10 +433,18 @@ class EbookService:
         strict: bool = False,
         quality: int = 80,
         max_bytes: Optional[int] = None,
+        crop_box: Optional[Tuple[int, int, int, int]] = None,
+        expected_size: Optional[Tuple[int, int]] = None,
     ) -> bytes:
         if cover_image and Path(cover_image).exists():
             return EbookService._image_bytes(
-                cover_image, viewport, quality=quality, max_bytes=max_bytes
+                cover_image,
+                viewport,
+                quality=quality,
+                max_bytes=max_bytes,
+                crop_box=crop_box,
+                expected_size=expected_size,
+                strict=strict,
             )
         if strict:
             raise EbookValidationError("STRICT_PRODUCTION requires a cover image file")
