@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.services.publication_gate_service import PublicationGateService  # noqa: E402
+from hf_revision import resolve_hf_revision  # noqa: E402
 
 
 def _safe_source_path(value: str) -> str:
@@ -236,12 +237,19 @@ def _approve_and_upload(args: argparse.Namespace) -> tuple[str, str]:
     info = api.repo_info(repo_id=repo_id, repo_type="dataset")
     if getattr(info, "private", None) is not True:
         raise RuntimeError("reference source dataset must be private")
+    revision = resolve_hf_revision(
+        "HF_REFERENCES_SOURCE_REVISION",
+        repo_id=repo_id,
+        repo_type="dataset",
+        api=api,
+    )
 
     with tempfile.TemporaryDirectory(prefix="taleforge-reference-approval-") as temporary:
         snapshot_root = Path(temporary) / "snapshot"
         snapshot_download(
             repo_id=repo_id,
             repo_type="dataset",
+            revision=revision,
             token=token,
             local_dir=str(snapshot_root),
             allow_patterns=[f"{source_path}/**"],
@@ -259,6 +267,12 @@ def _approve_and_upload(args: argparse.Namespace) -> tuple[str, str]:
             reviewer=args.reviewer,
             confirm_references=args.confirm_references,
             confirm_scenes=args.confirm_scenes,
+        )
+        approved["approval"]["source_hf_repo_id"] = repo_id
+        approved["approval"]["source_hf_revision"] = revision
+        manifest_path.write_text(
+            json.dumps(approved, ensure_ascii=False, indent=2) + "\\n",
+            encoding="utf-8",
         )
         fingerprint = approved["approval"]["pack_fingerprint"]
 
