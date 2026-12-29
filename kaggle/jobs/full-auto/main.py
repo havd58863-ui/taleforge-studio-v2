@@ -93,6 +93,9 @@ def load_job_config() -> None:
         if payload.get("strict_production") is True:
             os.environ["STRICT_PRODUCTION"] = "true"
             os.environ["APP_ENV"] = "production"
+        else:
+            os.environ.setdefault("STRICT_PRODUCTION", "false")
+            os.environ.setdefault("APP_ENV", "development")
 
 
 def load_attached_secrets() -> None:
