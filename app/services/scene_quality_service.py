@@ -74,7 +74,7 @@ class SceneQualityService:
                 {
                     "reason": "visual review",
                     "defects": [],
-                    "seed_offset": 1709,
+                    "seed_offset": 0,
                 },
             )
             repair["defects"] = list(dict.fromkeys(repair["defects"] + defects_list))
@@ -236,6 +236,8 @@ class SceneQualityService:
                     "prompt_extra",
                     "face and shoulders fill the frame, expressive eyes, shallow depth",
                 )
+            if not int(repair.get("seed_offset") or 0):
+                repair["seed_offset"] = 2003
 
         return pages
 
