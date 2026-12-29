@@ -420,6 +420,7 @@ class VisualReviewService:
                     "attempt": int(attempt_record.get("attempt") or attempt_index + 1),
                     "score": score,
                     "path": candidate_path,
+                    "record": attempt_record,
                 })
             if not candidate_entries:
                 candidate_entries = [{"attempt": 0, "score": 0.0, "path": image}]
@@ -455,6 +456,15 @@ class VisualReviewService:
                     selected_candidate = candidate_path
                     break
 
+            selected_attempt_record = next(
+                (
+                    entry.get("record")
+                    for entry in candidate_entries
+                    if selected_candidate is not None
+                    and entry["path"].resolve() == selected_candidate.resolve()
+                ),
+                None,
+            )
             if selected_candidate is not None and selected_candidate.resolve() != image.resolve():
                 image.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(selected_candidate, image)
@@ -499,6 +509,40 @@ class VisualReviewService:
                         )
                         manifest_item["selected_candidate_sha256"] = group_review.get("image_sha256")
                         manifest_item["image"] = str(image)
+                        for attempt_record in manifest_item.get("attempts") or []:
+                            attempt_path = str(attempt_record.get("path") or "")
+                            attempt_review = next(
+                                (
+                                    entry for entry in candidate_reviews
+                                    if entry.get("path") == attempt_path
+                                ),
+                                None,
+                            )
+                            attempt_record["visual_review_passed"] = bool(
+                                attempt_review and attempt_review.get("passed") is True
+                            )
+                            attempt_record["visual_review_defects"] = (
+                                attempt_review.get("defects", []) if attempt_review else []
+                            )
+                            attempt_record["visual_selected"] = (
+                                selected_candidate is not None
+                                and attempt_path == str(selected_candidate)
+                            )
+                        if manifest_page == primary["page_number"] and selected_attempt_record:
+                            selected_quality = dict(selected_attempt_record.get("quality") or {})
+                            if selected_quality:
+                                selected_quality["file"] = str(image)
+                                selected_quality.setdefault("metrics", {})[
+                                    "selected_candidate_path"
+                                ] = str(selected_candidate)
+                                manifest_item["quality"] = selected_quality
+                            selected_result = dict(selected_attempt_record.get("result") or {})
+                            if selected_result:
+                                selected_result["path"] = str(image)
+                                selected_meta = dict(selected_result.get("meta") or {})
+                                selected_meta["candidate_path"] = str(selected_candidate)
+                                selected_meta["selected_candidate"] = str(selected_candidate)
+                                manifest_item["result"] = selected_result
 
         if manifest_path and manifest_payload.get("items"):
             manifest_path.write_text(
