@@ -51,7 +51,7 @@ jobs:
             exit 1
           fi
           if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            echo "::notice::using ${KAGGLE_USERNAME}/taleforge-secrets for kernel-side writer upload"
+            echo "::notice::the runner resolves the private taleforge-secrets dataset from the authenticated Kaggle account"
           fi
           test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN is not set"; exit 1; }
 
@@ -64,11 +64,6 @@ jobs:
 
       - name: Push code dataset and launch Kaggle writer training (no wait)
         run: |
-          if [ -z "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            TALEFORGE_KAGGLE_SECRETS_DATASET="${KAGGLE_USERNAME}/taleforge-secrets"
-          fi
           args=(--job train-writer --gpu --no-wait)
-          if [ -n "${TALEFORGE_KAGGLE_SECRETS_DATASET:-}" ]; then
-            args+=(--secrets-dataset "$TALEFORGE_KAGGLE_SECRETS_DATASET")
-          fi
+          args+=(--secrets-dataset "${TALEFORGE_KAGGLE_SECRETS_DATASET:-auto}")
           python scripts/kaggle_runner.py "${args[@]}"
