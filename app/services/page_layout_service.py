@@ -118,6 +118,16 @@ class PageLayoutSpec:
         )
 
     @property
+    def trim_box_px(self) -> Tuple[int, int, int, int]:
+        """Trim rectangle in source-image pixels, excluding every bleed edge."""
+        scale = self.dpi / MM_PER_INCH
+        x0 = int(round(self.trim_x_mm * scale))
+        y0 = int(round(self.trim_y_mm * scale))
+        x1 = int(round((self.trim_x_mm + self.page_width_mm) * scale))
+        y1 = int(round((self.trim_y_mm + self.page_height_mm) * scale))
+        return (x0, y0, x1, y1)
+
+    @property
     def bleed_box_mm(self) -> Tuple[float, float, float, float]:
         width, height = self.page_box_mm
         return (0.0, 0.0, width, height)
@@ -523,6 +533,7 @@ class CoverLayoutSpec:
     barcode: Block
     safe_margin_mm: float
     barcode_side: str = "right"
+    reading_direction: str = "ltr"
     warnings: List[str] = field(default_factory=list)
 
     @property
@@ -558,6 +569,7 @@ class CoverLayoutSpec:
             "page_px": {"width": self.page_px[0], "height": self.page_px[1]},
             "safe_margin_mm": self.safe_margin_mm,
             "barcode_side": self.barcode_side,
+            "reading_direction": self.reading_direction,
             "spine_text_allowed": self.spine_text_allowed,
             "front": self.front.to_dict(),
             "back": self.back.to_dict(),
@@ -575,7 +587,8 @@ def _build_cover_layout(
     bleed_mm: float = KDP_BLEED_MM,
     safe_margin_mm: float = KDP_SAFE_MARGIN_MM,
     dpi: int = DEFAULT_DPI,
-    barcode_side: str = "right",
+    barcode_side: Optional[str] = None,
+    reading_direction: str = "ltr",
 ) -> CoverLayoutSpec:
     """Full paperback wrap: back cover | spine | front cover, bleed included."""
     key, trim_w, trim_h, warnings = PageLayoutService._resolve_trim(trim_size)
@@ -602,11 +615,23 @@ def _build_cover_layout(
 
     wrap_w = 2 * (bleed_mm + trim_w) + spine_mm
     wrap_h = trim_h + 2 * bleed_mm
+    direction = "rtl" if str(reading_direction).lower() == "rtl" else "ltr"
 
-    back = Block(x_mm=bleed_mm, y_mm=bleed_mm, width_mm=trim_w, height_mm=trim_h)
+    if direction == "rtl":
+        front_x = bleed_mm
+        back_x = bleed_mm + trim_w + spine_mm
+        default_barcode_side = "left"
+    else:
+        back_x = bleed_mm
+        front_x = bleed_mm + trim_w + spine_mm
+        default_barcode_side = "right"
+
+    back = Block(x_mm=back_x, y_mm=bleed_mm, width_mm=trim_w, height_mm=trim_h)
     spine = Block(x_mm=bleed_mm + trim_w, y_mm=bleed_mm, width_mm=spine_mm, height_mm=trim_h)
-    front = Block(x_mm=bleed_mm + trim_w + spine_mm, y_mm=bleed_mm, width_mm=trim_w, height_mm=trim_h)
-    barcode_side = "left" if str(barcode_side).lower() == "left" else "right"
+    front = Block(x_mm=front_x, y_mm=bleed_mm, width_mm=trim_w, height_mm=trim_h)
+    barcode_side = (
+        "left" if str(barcode_side).lower() == "left" else "right"
+    ) if barcode_side is not None else default_barcode_side
     barcode_x = (
         back.x_mm + BARCODE_MARGIN_MM
         if barcode_side == "left"
@@ -637,6 +662,7 @@ def _build_cover_layout(
         barcode=barcode,
         safe_margin_mm=safe_margin_mm,
         barcode_side=barcode_side,
+        reading_direction=direction,
         warnings=warnings,
     )
 
