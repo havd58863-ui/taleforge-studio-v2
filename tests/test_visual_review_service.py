@@ -203,3 +203,21 @@ def test_spread_visual_review_uses_one_call_and_the_union_of_both_pages_cast(tmp
     assert all(page["spread_pages"] == [1, 2] for page in result["pages"])
     assert "Maya opens the lantern" in llm.user_prompt
     assert "Noor joins Maya" in llm.user_prompt
+
+
+def test_visual_review_rejects_portrait_scale_in_a_planned_wide_scene(tmp_path):
+    payload = _valid_payload(face_area_ratio=0.62, subject_area_ratio=0.74)
+    result = VisualReviewService(llm=_FakeVisionLLM(payload)).review_page(
+        _image(tmp_path / "page.png"),
+        {
+            "page": 1,
+            "scene": "Maya and Noor cross the forest bridge",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        prompt={"positive": "wide forest bridge scene"},
+    )
+
+    assert result["passed"] is False
+    assert any("portrait guard" in defect for defect in result["defects"])
+    assert any("subject too dominant" in defect for defect in result["defects"])
