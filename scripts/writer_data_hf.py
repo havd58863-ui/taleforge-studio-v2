@@ -80,7 +80,6 @@ def upload(args: argparse.Namespace) -> int:
     from huggingface_hub import HfApi, hf_hub_download
 
     api = HfApi(token=token)
-    api = HfApi(token=token)
     repo = _resolve_repo_id(api, args.repo or DEFAULT_REPO)
     api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
     if args.raw:
