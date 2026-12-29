@@ -24,7 +24,7 @@ from app.services.ebook_service import EbookService
 from app.services.editorial_review_service import EditorialReviewService
 from app.services.llm_client import WRITER_MODEL, get_llm
 from app.services.market_research_service import MarketResearchService
-from app.services.page_layout_service import PageLayoutService
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService
 from app.services.placeholder_art_service import PlaceholderArtService
 from app.services.publication_gate_service import PublicationGateService
 from app.services.prefect_orchestration_service import PrefectOrchestrationService
@@ -349,6 +349,7 @@ class StudioService:
         return pages
 
     def _attach_structure(self, book: Dict[str, Any]) -> None:
+        book.setdefault("trim_size", "US_8_5_X_8_5")
         pages = list(book.get("pages", []))
         if len(pages) != TRADE_STORY_PAGES:
             return
@@ -760,7 +761,7 @@ class StudioService:
         project_dir = self._project_dir(project_id)
         book = self.read_book(project_id)
         reference = project_dir / "reference_sheet.png"
-        layout = PageLayoutService.build_layout("US_6_X_9", "full_bleed")
+        layout = PageLayoutService.build_layout(str(book.get("trim_size", "US_8_5_X_8_5")), "full_bleed", bleed_mm=KDP_BLEED_MM)
         page_mm = layout.page_box_mm
         items: List[Dict[str, Any]] = []
         for page in book.get("pages", []):
@@ -892,7 +893,7 @@ class StudioService:
 
     def _demo_art(self, project_dir: Path, book: Dict[str, Any], log: Callable[[str], None]) -> None:
         service = PlaceholderArtService(allow_in_strict=True)
-        layout = PageLayoutService.build_layout("US_6_X_9", "full_bleed")
+        layout = PageLayoutService.build_layout(str(book.get("trim_size", "US_8_5_X_8_5")), "full_bleed", bleed_mm=KDP_BLEED_MM)
         art = project_dir / "art"
         art.mkdir(parents=True, exist_ok=True)
         for page in book.get("pages", []):
@@ -1021,7 +1022,7 @@ class StudioService:
                 "--art-dir", str(project_dir / "art"),
                 "--out", str(project_dir / "scene_prompts.json"),
                 "--generate",
-                "--trim", str(book.get("trim_size", "US_6_X_9")),
+                "--trim", str(book.get("trim_size", "US_8_5_X_8_5")),
                 "--max-retries", str(params.get("max_image_retries", 3)),
                 "--max-spreads", str(book.get("max_spreads", 2)),
                 "--reading-direction", str(book.get("reading_direction", "ltr")),
@@ -1101,7 +1102,7 @@ class StudioService:
                 "--book", str(project_dir / BOOK_FILE),
                 "--scenes", str(project_dir / "art"),
                 "--out", str(out),
-                "--trim", str(book.get("trim_size", "US_6_X_9")),
+                "--trim", str(book.get("trim_size", "US_8_5_X_8_5")),
                 "--max-spreads", str(book.get("max_spreads", 2)),
                 "--reading-direction", str(book.get("reading_direction", "ltr")),
                 "--barcode-mode", str(params.get("barcode_mode", "kdp_blank")),
@@ -1450,7 +1451,7 @@ class StudioService:
             log("preflight skipped: no pack folder")
             return codes
         root = Path(current_app.root_path).parent
-        trim = "US_6_X_9"
+        trim = str(book.get("trim_size") or "US_8_5_X_8_5")
         candidates = sorted(pack.glob("*_interior.pdf"))
         if candidates:
             command = [
