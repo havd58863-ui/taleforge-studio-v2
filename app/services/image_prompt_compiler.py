@@ -137,7 +137,7 @@ class ImagePromptCompiler:
         style_bible: Optional[Dict[str, Any]] = None,
         characters: Optional[List[Dict[str, Any]]] = None,
         engine: str = "sdxl",
-        width_px: int = 2625,
+        width_px: int = 2588,
         height_px: int = 2625,
         aspect_ratio: Optional[str] = None,
         reference_image_path: Optional[str] = None,
