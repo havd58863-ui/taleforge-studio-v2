@@ -49,10 +49,10 @@ from app.services.story_director_service import StoryDirectorService  # noqa: E4
 from app.services.story_writer_service import StoryWriterService  # noqa: E402
 
 AUTHOR = "TaleForge Studio"
-TRIM = "US_6_X_9"
+TRIM = "US_8_5_X_8_5"
 COLOR_TRIM = "US_8_5_X_8_5"
-PAGE_PX = (1871, 2771)          # 6x9 in + 3 mm bleed at 300 dpi
-SPREAD_PX = (3742, 2771)
+PAGE_PX = (2625, 2625)          # 8.5x8.5 in + 0.125 in KDP bleed at 300 dpi
+SPREAD_PX = (5250, 2625)
 IDEA = {
     "title": "Luna and the Lantern Forest",
     "setting": "A forest of lanterns at dusk",
@@ -305,7 +305,7 @@ def build_edition(name: str, out_root: Path, art_service: PlaceholderArtService,
         title=digital_title,
         subtitle=SUBTITLES[primary],
         author=AUTHOR,
-        back_blurb=(f"{digital_title}. {SUBTITLES[primary]}. {structure.page_count} pages, 6x9 in, 300 dpi, "
+        back_blurb=(f"{digital_title}. {SUBTITLES[primary]}. {structure.page_count} pages, 8.5x8.5 in, 300 dpi, "
                     "full-bleed colour interior."),
         page_count=structure.page_count,
         crop_marks=False,
@@ -331,7 +331,7 @@ def build_edition(name: str, out_root: Path, art_service: PlaceholderArtService,
         "title": digital_title, "subtitle": SUBTITLES[primary],
         "description": metadata.listing_description, "keywords": metadata.seo_keywords,
         "language": primary, "price": spec["price"], "page_count": structure.page_count,
-        "trim_size": "6x9", "age_range": "3-8",
+        "trim_size": "8.5x8.5", "age_range": "3-8",
     })
     kdp = kdp_listing.to_dict() if hasattr(kdp_listing, "to_dict") else vars(kdp_listing)
     (folder / "kdp_listing.json").write_text(json.dumps(kdp, ensure_ascii=False, indent=2), encoding="utf-8")
