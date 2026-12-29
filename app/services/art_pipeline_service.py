@@ -334,6 +334,8 @@ class ArtPipelineService:
                 "negative_space_quadrant": shot.negative_space_zone,
                 "shot_spec": shot.to_dict(),
                 **shot.to_dict(),
+                "outer_side": outer_side,
+                "gutter_side": "left" if outer_side == "right" else "right",
                 "style_clause": style_clause,
             }
             spec = self.compiler.compile(
