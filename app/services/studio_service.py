@@ -1430,6 +1430,7 @@ class StudioService:
             "images": [str(path) for path in image_files],
             "expected_story_pages": expected_story_pages,
             "generated_story_pages": generated_story_pages,
+            "reading_direction": str(book.get("reading_direction") or "ltr"),
             "story_images": story_image_paths,
             "scene_alignment_path": (
                 str(scene_alignment_path.resolve()) if scene_alignment_path.is_file() else ""
