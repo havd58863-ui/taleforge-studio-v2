@@ -50,7 +50,12 @@ def test_visual_review_repair_round_archives_failure_and_regenerates_only_flagge
         encoding="utf-8",
     )
     reference_manifest = tmp_path / "reference_manifest.json"
-    reference_manifest.write_text(json.dumps({"approved": True}), encoding="utf-8")
+    sheet = tmp_path / "reference_sheet.png"
+    Image.new("RGB", (32, 32), (30, 40, 50)).save(sheet)
+    reference_manifest.write_text(
+        json.dumps({"approved": True, "sheet": {"path": str(sheet)}}),
+        encoding="utf-8",
+    )
     output_path = tmp_path / "visual_review.json"
     review = {
         "passed": False,
@@ -66,6 +71,7 @@ def test_visual_review_repair_round_archives_failure_and_regenerates_only_flagge
         def review_book(self, book, root, out_path, scene_manifest):
             return {"passed": True, "reviewed": 1, "failures": [], "pages": [{"page": 1, "passed": True}]}
 
+    output_path.write_text(json.dumps(review), encoding="utf-8")
     commands = []
     monkeypatch.setattr(
         module.subprocess,
