@@ -995,11 +995,13 @@ class ImageEngineService:
         page_count: int = 32,
         paper: str = "white",
         dpi: int = 300,
+        reading_direction: str = "ltr",
     ) -> tuple:
         from app.services.page_layout_service import PageLayoutService
 
         spec = PageLayoutService.build_cover_layout(
-            trim_size=trim_size, page_count=page_count, paper=paper, dpi=dpi
+            trim_size=trim_size, page_count=page_count, paper=paper, dpi=dpi,
+            reading_direction=reading_direction,
         )
         return spec.page_px
 
@@ -1009,12 +1011,14 @@ class ImageEngineService:
         page_count: int = 32,
         paper: str = "white",
         dpi: int = 300,
+        reading_direction: str = "ltr",
     ) -> tuple:
         """Legacy front/back panel size, kept for callers that crop a wrap."""
         from app.services.page_layout_service import PageLayoutService
 
         spec = PageLayoutService.build_cover_layout(
-            trim_size=trim_size, page_count=page_count, paper=paper, dpi=dpi
+            trim_size=trim_size, page_count=page_count, paper=paper, dpi=dpi,
+            reading_direction=reading_direction,
         )
         scale = dpi / 25.4
         return (
