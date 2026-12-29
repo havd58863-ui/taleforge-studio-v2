@@ -310,51 +310,114 @@ class VisualReviewService:
         manifest_images = self._manifest_images(art_root, scene_manifest)
         manifest_items = self._manifest_items(art_root, scene_manifest)
         pages = list(book.get("pages", []))
-        reviews: List[Dict[str, Any]] = []
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        reviews_by_page: Dict[int, Dict[str, Any]] = {}
+        story_page_order: List[int] = []
+
         for index, page in enumerate(pages):
             page_number = int(page.get("page", index + 1))
-            image = art_root / manifest_images.get(page_number, f"page_{page_number:03d}.png")
-            if not image.exists():
-                if not page.get("scene"):
-                    continue  # front/back matter has no illustration by design
-                reviews.append(
-                    {
-                        "page": page_number,
-                        "image": str(image),
-                        "passed": False,
-                        "skipped": False,
-                        "defects": ["missing illustration"],
-                    }
-                )
+            if not page.get("scene"):
                 continue
-            try:
-                item = manifest_items.get(page_number) or {}
-                review_page = {
-                    **(page or {}),
-                    "shot_spec": item.get("shot_spec") or (page or {}).get("shot_spec") or {},
-                    "scene": (page or {}).get("scene") or item.get("summary") or "",
-                    "expected_characters": (
-                        item.get("characters")
-                        or (page or {}).get("expected_characters")
-                        or (page or {}).get("characters")
-                        or []
+            story_page_order.append(page_number)
+            image = art_root / manifest_images.get(
+                page_number, f"page_{page_number:03d}.png"
+            )
+            if not image.is_file():
+                reviews_by_page[page_number] = {
+                    "page": page_number,
+                    "image": str(image),
+                    "passed": False,
+                    "skipped": False,
+                    "defects": ["missing illustration"],
+                    "expected_characters": self._character_names(
+                        (manifest_items.get(page_number) or {}).get("characters")
+                        or page.get("expected_characters")
+                        or page.get("characters")
                     ),
                 }
-                reviews.append(self.review_page(
-                    image, review_page, item.get("spec") or page.get("art_direction")
-                ))
-            except Exception as exc:  # noqa: BLE001 - one bad page must not hide the rest
-                reviews.append(
-                    {
-                        "page": page_number,
-                        "image": str(image),
-                        "passed": False,
-                        "skipped": False,
-                        "defects": [f"review failed: {type(exc).__name__}: {exc}"],
-                    }
+                continue
+            key = str(image.resolve())
+            groups.setdefault(key, []).append(
+                {
+                    "page_number": page_number,
+                    "page": page,
+                    "image": image,
+                    "item": manifest_items.get(page_number) or {},
+                }
+            )
+
+        for entries in groups.values():
+            page_numbers = [entry["page_number"] for entry in entries]
+            cast: List[str] = []
+            for entry in entries:
+                item = entry["item"]
+                page = entry["page"]
+                names = self._character_names(
+                    item.get("characters")
+                    or page.get("expected_characters")
+                    or page.get("characters")
                 )
+                for name in names:
+                    if name.casefold() not in {value.casefold() for value in cast}:
+                        cast.append(name)
+
+            primary = next(
+                (
+                    entry for entry in entries
+                    if not entry["item"].get("reuse_page")
+                    and entry["item"].get("shot_spec")
+                ),
+                entries[0],
+            )
+            primary_item = primary["item"]
+            primary_page = primary["page"]
+            shot_spec = primary_item.get("shot_spec") or primary_page.get("shot_spec") or {}
+            scenes = list(dict.fromkeys(
+                str(entry["page"].get("scene") or entry["item"].get("summary") or "").strip()
+                for entry in entries
+                if str(entry["page"].get("scene") or entry["item"].get("summary") or "").strip()
+            ))
+            texts = list(dict.fromkeys(
+                str(entry["page"].get("text") or "").strip()
+                for entry in entries if str(entry["page"].get("text") or "").strip()
+            ))
+            review_context = {
+                **(primary_page or {}),
+                "page": page_numbers[0],
+                "pages": page_numbers,
+                "scene": " | ".join(scenes),
+                "text": " | ".join(texts),
+                "shot_spec": shot_spec,
+                "expected_characters": cast,
+            }
+            prompt = primary_item.get("spec") or primary_page.get("art_direction")
+            image = primary["image"]
+            try:
+                group_review = self.review_page(image, review_context, prompt)
+            except Exception as exc:  # noqa: BLE001 - one bad image must not hide the rest
+                group_review = {
+                    "page": page_numbers[0],
+                    "image": str(image),
+                    "passed": False,
+                    "skipped": False,
+                    "defects": [f"review failed: {type(exc).__name__}: {exc}"],
+                    "expected_characters": cast,
+                    "expected_character_count": len(cast),
+                }
+
+            for page_number in page_numbers:
+                page_review = dict(group_review)
+                page_review["page"] = page_number
+                page_review["spread_pages"] = page_numbers
+                reviews_by_page[page_number] = page_review
+
+        reviews = [
+            reviews_by_page[page_number]
+            for page_number in story_page_order
+            if page_number in reviews_by_page
+        ]
         failures = [review for review in reviews if review.get("passed") is False]
-        expected_story_pages = sum(1 for page in pages if page.get("scene"))
+        expected_story_pages = len(story_page_order)
         reviewed_pages = len([
             review for review in reviews if review.get("passed") is True
         ])
@@ -374,5 +437,8 @@ class VisualReviewService:
         if out_path:
             target = Path(out_path)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            target.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
         return payload
