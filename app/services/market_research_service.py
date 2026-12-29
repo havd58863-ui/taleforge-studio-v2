@@ -340,11 +340,16 @@ class MarketResearchService:
         if competitors:
             evidence.append(f"{len(competitors)} near-duplicate title(s): {', '.join(competitors[:3])}")
 
-        confidence = "high" if index.basis == "dataset" else "low"
+        confidence = "medium" if index.basis == "dataset" else "low"
         if confidence == "low":
-            # Without real market data we refuse to certify anything above 65.
+            # Without market records we refuse to certify anything above 65.
             market_score = min(market_score, 65.0)
-            evidence.append("confidence low: supply a market dataset in secure_data/datasets to certify demand")
+            evidence.append("confidence low: supply a market dataset in secure_data/datasets to assess demand")
+        else:
+            evidence.append(
+                "confidence medium: dataset-backed catalogue/history only; this is not a live Amazon "
+                "sales or autocomplete feed and must not be treated as current demand proof"
+            )
 
         verdict = (
             "green_light" if market_score >= 70
