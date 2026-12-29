@@ -74,7 +74,7 @@ class QualityService:
     # Objective checks on a real illustration file
     # ------------------------------------------------------------------
     @staticmethod
-    def analyze_image(image_path: str, page_mm: tuple = (152.4, 228.6)) -> Dict[str, Any]:
+    def analyze_image(image_path: str, page_mm: tuple = (215.9, 215.9)) -> Dict[str, Any]:
         """Measure sharpness, contrast, exposure and resolution of a rendered illustration."""
         with Image.open(image_path) as handle:
             image = handle.convert("RGB")
@@ -189,7 +189,7 @@ class QualityService:
         relative_path: object,
         *,
         allowed_root: str,
-        page_mm: tuple = (152.4, 228.6),
+        page_mm: tuple = (215.9, 215.9),
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Evaluate an image addressed relative to one trusted storage root."""
@@ -233,7 +233,7 @@ class QualityService:
     @staticmethod
     def evaluate_image(
         image_path: str,
-        page_mm: tuple = (152.4, 228.6),
+        page_mm: tuple = (215.9, 215.9),
         target_dpi: int = 300,
         allow_estimated: bool = True,
         reference_image_path: Optional[str] = None,
