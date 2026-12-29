@@ -830,6 +830,7 @@ class ImageEngineService:
         attempt_adapter = base_adapter
         attempts: List[Dict[str, Any]] = []
         passing_candidates = []
+        batch_seen_hashes = dict(seen_hashes or {})
         total_attempts = max(1, int(max_retries) + 1)
 
         final_path = Path(output_path)
@@ -869,7 +870,7 @@ class ImageEngineService:
                 target_dpi=target_dpi,
                 reference_image_path=reference_image_path,
                 expected_aspect=expected_aspect,
-                seen_hashes=seen_hashes,
+                seen_hashes=batch_seen_hashes,
                 reference_required=bool(reference_image_path),
                 min_reference_similarity=min_reference_similarity,
                 vision_similarity=vision_similarity,
@@ -896,6 +897,9 @@ class ImageEngineService:
                 "selected": False,
             }
             attempts.append(record)
+            content_hash = (quality.get("metrics") or {}).get("content_hash")
+            if content_hash:
+                batch_seen_hashes[str(content_hash)] = str(candidate_path)
             if quality.get("passed") is True:
                 passing_candidates.append(
                     (
