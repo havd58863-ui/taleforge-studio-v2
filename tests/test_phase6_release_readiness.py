@@ -197,5 +197,5 @@ def test_colab_bootstrap_persists_a_private_production_secret_key():
 
 def test_codeql_workflow_can_be_manually_dispatched():
     workflow = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
-    assert "workflow_dispatch:" in workflow
+    assert "on:\n  push:\n    branches: [main]\n  workflow_dispatch:" in workflow
     assert "security-events: write" in workflow
