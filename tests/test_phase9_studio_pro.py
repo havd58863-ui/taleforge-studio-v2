@@ -433,6 +433,7 @@ def test_full_auto_visual_review_receives_approved_reference_manifest_and_repair
 
     assert '"--reference-manifest", str(project_dir / "references" / "reference_manifest.json")' in source
     assert '"--repair-rounds", "1"' in source
+    assert '"--max-retries", str(params.get("max_image_retries", 3))' in source
 
 
 def test_full_auto_art_stage_uses_book_trim_and_four_candidate_budget():
