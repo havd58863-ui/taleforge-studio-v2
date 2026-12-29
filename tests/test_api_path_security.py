@@ -133,3 +133,45 @@ def test_prompt_compilation_rejects_external_reference_image_paths(tmp_path):
         json={"scene": {"summary": "A lantern in a forest"}, "reference_image_path": "../../etc/passwd"},
     )
     assert response.status_code == 400
+
+
+def test_image_fit_api_rejects_unknown_outer_side(tmp_path):
+    app = _test_app(tmp_path)
+    output = Path(app.config["OUTPUT_DIR"])
+    output.mkdir(parents=True, exist_ok=True)
+    source = output / "source.png"
+    source.write_bytes(b"not-decoded-because-outer-side-is-invalid")
+    response = app.test_client().post(
+        "/api/images/fit",
+        json={"source_image": str(source), "outer_side": "top"},
+    )
+    assert response.status_code == 400
+
+
+def test_image_fit_api_applies_bleed_only_to_the_outside_edge(tmp_path, monkeypatch):
+    from app.services.image_fit_service import ImageFitService
+
+    app = _test_app(tmp_path)
+    output = Path(app.config["OUTPUT_DIR"])
+    output.mkdir(parents=True, exist_ok=True)
+    source = output / "source.png"
+    source.write_bytes(b"source")
+    captured = {}
+
+    def fake_fit(source_image_path, output_image_path, **kwargs):
+        captured.update(kwargs)
+        Path(output_image_path).write_bytes(b"prepared")
+        return output_image_path
+
+    monkeypatch.setattr(ImageFitService, "fit_to_page", staticmethod(fake_fit))
+    monkeypatch.setattr(
+        ImageFitService, "check_print_resolution", staticmethod(lambda path: {"passed": True})
+    )
+    response = app.test_client().post(
+        "/api/images/fit",
+        json={"source_image": str(source), "outer_side": "right"},
+    )
+
+    assert response.status_code == 200
+    assert captured["bleed_left_mm"] == 0.0
+    assert captured["bleed_right_mm"] == 3.175
