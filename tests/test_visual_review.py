@@ -26,6 +26,14 @@ class FakeVisionLLM:
                     "clothing_ok": True,
                     "scene_match": True,
                     "text_area_clear": True,
+                    "environment_visible": True,
+                    "focal_point_present": True,
+                    "style_match": True,
+                    "composition_ok": True,
+                    "character_count": 1,
+                    "observed_shot_type": "wide",
+                    "face_area_ratio": 0.08,
+                    "subject_area_ratio": 0.18,
                     "severity": "none",
                     "defects": [],
                     "notes": "clean",
@@ -41,7 +49,7 @@ def test_visual_review_returns_compact_verdict(tmp_path):
     image = tmp_path / "page_001.png"
     Image.new("RGB", (64, 64), "white").save(image)
     service = VisualReviewService(llm=FakeVisionLLM(), max_visual_tokens=1120)
-    review = service.review_page(image, {"page": 1, "text": "Luna lifts the lantern."})
+    review = service.review_page(image, {"page": 1, "text": "Luna lifts the lantern.", "expected_characters": ["Luna"], "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18}})
     assert review["passed"] is True
     assert review["token_budget"] == 1120
     assert review["page"] == 1
@@ -55,7 +63,7 @@ def test_visual_review_ignores_front_matter_without_art(tmp_path):
     book = {
         "pages": [
             {"page": 1, "text": "Title page"},
-            {"page": 2, "text": "Luna lifts the lantern.", "scene": "a lantern"},
+            {"page": 2, "text": "Luna lifts the lantern.", "scene": "a lantern", "expected_characters": ["Luna"]},
         ]
     }
     review = VisualReviewService(llm=FakeVisionLLM()).review_book(book, tmp_path)
@@ -78,8 +86,20 @@ def test_visual_review_maps_wide_spread_art_to_both_pages(tmp_path):
         json.dumps(
             {
                 "items": [
-                    {"page": 4, "physical_page": 8, "filename": "wide_008.png"},
-                    {"page": 5, "physical_page": 9, "reuse_page": 8, "filename": None},
+                    {
+                        "page": 4,
+                        "physical_page": 8,
+                        "filename": "wide_008.png",
+                        "characters": ["Elara"],
+                        "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+                    },
+                    {
+                        "page": 5,
+                        "physical_page": 9,
+                        "reuse_page": 8,
+                        "filename": None,
+                        "characters": ["Elara"],
+                    },
                 ]
             }
         ),
@@ -87,8 +107,8 @@ def test_visual_review_maps_wide_spread_art_to_both_pages(tmp_path):
     )
     book = {
         "pages": [
-            {"page": 4, "text": "Elara finds the sock.", "scene": "a sock"},
-            {"page": 5, "text": "It floats.", "scene": "the sock floats"},
+            {"page": 4, "text": "Elara finds the sock.", "scene": "a sock", "expected_characters": ["Elara"]},
+            {"page": 5, "text": "It floats.", "scene": "the sock floats", "expected_characters": ["Elara"]},
         ]
     }
     review = VisualReviewService(llm=FakeVisionLLM()).review_book(
@@ -148,7 +168,7 @@ def test_visual_review_requires_every_story_page_to_be_present(tmp_path):
     Image.new("RGB", (64, 64), "white").save(image)
     book = {
         "pages": [
-            {"page": 1, "text": "A story page.", "scene": "a meadow"},
+            {"page": 1, "text": "A story page.", "scene": "a meadow", "expected_characters": ["Luna"]},
             {"page": 2, "text": "Another story page.", "scene": "a river"},
         ]
     }
