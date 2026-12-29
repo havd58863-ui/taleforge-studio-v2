@@ -254,7 +254,7 @@ def main() -> int:
     print(f"source          : {source}")
     print(
         f"files found     : {len(files)} total | {actual_core} source files "
-        f"(minimum inventory {EXPECTED_CORE_TOTAL})\\n"
+        f"(minimum inventory {EXPECTED_CORE_TOTAL})\n"
     )
 
     print(f"{'folder':14s} {'found':>6s} {'expected':>9s}  status")
