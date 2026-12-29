@@ -18,7 +18,7 @@ class ProductMetadata:
     format_type: str
     price: float
     currency: str = "USD"
-    trim_size: str = "6x9"
+    trim_size: str = "8.5x8.5"
     page_count: int = 24
     listing_title: str = ""
     listing_description: str = ""
@@ -122,7 +122,7 @@ class MetadataService:
         language: str = "en",
         format_type: str = "paperback",
         price: float = 0.0,
-        trim_size: str = "6x9",
+        trim_size: str = "8.5x8.5",
         page_count: int = 24,
         cover_image: str = "",
         preview_image: str = "",
