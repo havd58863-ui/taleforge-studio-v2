@@ -156,7 +156,7 @@ class VisualReviewService:
             "text_area_clear", "focal_point_present", "style_match", "composition_ok",
         ]
         shot = page.get("shot_spec") or {}
-        shot_type = str(shot.get("shot_type", "") or "").strip().lower()
+        shot_type = str(shot.get("shot_type", "") or "").strip().lower().replace("-", "_").strip().lower().replace("-", "_")
         if shot_type != "close_up":
             required_checks.append("environment_visible")
         for key in required_checks:
@@ -187,7 +187,7 @@ class VisualReviewService:
             )
             passed = False
 
-        observed = str(payload.get("observed_shot_type", "") or "").strip().lower()
+        observed = str(payload.get("observed_shot_type", "") or "").strip().lower().replace("-", "_")
         observed = observed.replace("-", "_")
         allowed_shots = {"wide", "extreme_wide", "medium_full", "medium", "close_up"}
         if observed not in allowed_shots:
