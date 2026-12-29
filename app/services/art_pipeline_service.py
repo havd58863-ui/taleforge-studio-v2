@@ -11,7 +11,7 @@ from app.services.art_direction_service import ArtDirectionService
 from app.services.character_card_service import CharacterCardService
 from app.services.image_engine_service import ImageEngineService
 from app.services.image_prompt_compiler import ImagePromptCompiler
-from app.services.page_layout_service import PageLayoutService
+from app.services.page_layout_service import KDP_BLEED_MM, PageLayoutService
 from app.services.production_lessons_service import ProductionLessonsService
 from app.services.prompt_service import PromptService
 from app.services.quality_service import QualityService
@@ -133,7 +133,7 @@ class ArtPipelineService:
         self,
         book: Dict[str, Any],
         engine_name: str = "sdxl",
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         reference_sheet_path: Optional[str] = None,
         seed_base: int = 1000,
         identity_method: str = "auto",
@@ -152,7 +152,7 @@ class ArtPipelineService:
             book, reference_manifest, reference_sheet_path, output_dir
         )
         color_script = self.art_direction.build(book)
-        layout = PageLayoutService.build_layout(trim_size=trim_size, page_type="full_bleed")
+        layout = PageLayoutService.build_layout(trim_size=trim_size, page_type="full_bleed", bleed_mm=KDP_BLEED_MM)
         wide_layout = PageLayoutService.build_spread_canvas_layout(trim_size=trim_size)
         book_pages = list(book.get("pages", []))
         spread_pages = [page for page in book_pages if page.get("spread") in ("left", "right")]
@@ -369,7 +369,7 @@ class ArtPipelineService:
         self,
         book: Dict[str, Any],
         engine_name: str = "sdxl",
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         page_count: int = 32,
         paper: str = "white",
         reference_sheet_path: Optional[str] = None,
@@ -500,7 +500,7 @@ class ArtPipelineService:
         book: Dict[str, Any],
         output_dir: str,
         engine_name: str = "sdxl",
-        trim_size: str = "US_6_X_9",
+        trim_size: str = "US_8_5_X_8_5",
         seed_base: int = 1000,
         reference_sheet_path: Optional[str] = None,
         generate_covers: bool = True,
