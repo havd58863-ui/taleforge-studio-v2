@@ -506,7 +506,7 @@ def print_prepare():
         result = PrintImageService().prepare(
             source,
             layout,
-            output_path,
+            output_path or str(_out_dir() / "print_prepared.png"),
             mode=payload.get("mode", "cover"),
             cmyk=bool(payload.get("cmyk", False)),
             icc_profile=icc_profile,
