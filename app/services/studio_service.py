@@ -1380,14 +1380,30 @@ class StudioService:
         page_images = VisualReviewService._manifest_images(
             art_dir, str(prompts_path) if prompts_path.is_file() else None
         )
+        scene_items_by_page = {
+            int(item.get("page", 0)): item
+            for item in prompts.get("items") or []
+            if isinstance(item, dict) and int(item.get("page", 0) or 0) > 0
+        }
         expected_story_pages = len(story_pages)
-        story_image_paths = [
-            str((art_dir / page_images[int(page.get("page", index) or index)]).resolve())
-            if int(page.get("page", index) or index) in page_images
-            and (art_dir / page_images[int(page.get("page", index) or index)]).is_file()
-            else None
-            for index, page in enumerate(story_pages, start=1)
-        ]
+        story_image_paths = []
+        for index, page in enumerate(story_pages, start=1):
+            page_number = int(page.get("page", index) or index)
+            filename = page_images.get(page_number)
+            image_path = art_dir / filename if filename else None
+            if image_path is None or not image_path.is_file():
+                story_image_paths.append(None)
+                continue
+            scene_item = scene_items_by_page.get(page_number, {})
+            story_image_paths.append({
+                "page": page_number,
+                "physical_page": int(
+                    scene_item.get("physical_page", page.get("physical_page", page_number))
+                ),
+                "outer_side": scene_item.get("outer_side"),
+                "wide": bool(scene_item.get("wide")),
+                "path": str(image_path.resolve()),
+            })
         generated_story_pages = sum(path is not None for path in story_image_paths)
         missing_art = max(
             len(prompts.get("failed_pages") or []) + len(prompts.get("failed_covers") or []),
