@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 import numpy as np
 from PIL import Image
+from werkzeug.utils import safe_join
 
 MM_PER_INCH = 25.4
 
@@ -182,6 +183,52 @@ class QualityService:
             "perceptual_hash_similarity": round(hash_similarity, 4),
             "edge_similarity": round(edge_similarity, 4),
         }
+
+    @staticmethod
+    def evaluate_image_from_root(
+        relative_path: object,
+        *,
+        allowed_root: str,
+        page_mm: tuple = (152.4, 228.6),
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Evaluate an image addressed relative to one trusted storage root."""
+        suffixes = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ValueError("invalid_image_path")
+        if (
+            "\\x00" in relative_path
+            or "\\\\" in relative_path
+            or ":" in relative_path
+            or relative_path.startswith(("/", "~"))
+        ):
+            raise ValueError("invalid_image_path")
+        parts = relative_path.split("/")
+        if (
+            any(part in {"", ".", ".."} for part in parts)
+            or Path(parts[-1]).suffix.lower() not in suffixes
+        ):
+            raise ValueError("invalid_image_path")
+
+        try:
+            root = Path(allowed_root).resolve(strict=True)
+            if not root.is_dir():
+                raise ValueError("invalid_image_path")
+            safe_path = safe_join(str(root), relative_path)
+            if safe_path is None:
+                raise ValueError("invalid_image_path")
+            candidate = Path(safe_path).resolve(strict=True)
+            candidate.relative_to(root)
+            if not candidate.is_file():
+                raise ValueError("invalid_image_path")
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ValueError("invalid_image_path") from exc
+
+        return QualityService.evaluate_image(
+            str(candidate),
+            page_mm=page_mm,
+            **kwargs,
+        )
 
     @staticmethod
     def evaluate_image(
