@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import math
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -309,6 +310,13 @@ class VisualReviewService:
         art_root = Path(art_dir)
         manifest_images = self._manifest_images(art_root, scene_manifest)
         manifest_items = self._manifest_items(art_root, scene_manifest)
+        manifest_path = Path(scene_manifest) if scene_manifest else None
+        manifest_payload: Dict[str, Any] = {}
+        if manifest_path and manifest_path.is_file():
+            try:
+                manifest_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest_payload = {}
         pages = list(book.get("pages", []))
         groups: Dict[str, List[Dict[str, Any]]] = {}
         reviews_by_page: Dict[int, Dict[str, Any]] = {}
@@ -392,24 +400,111 @@ class VisualReviewService:
             }
             prompt = primary_item.get("spec") or primary_page.get("art_direction")
             image = primary["image"]
-            try:
-                group_review = self.review_page(image, review_context, prompt)
-            except Exception as exc:  # noqa: BLE001 - one bad image must not hide the rest
+            candidate_entries = []
+            for attempt_index, attempt_record in enumerate(primary_item.get("attempts") or []):
+                if attempt_record.get("passed") is not True:
+                    continue
+                candidate_value = attempt_record.get("path")
+                if not candidate_value:
+                    continue
+                candidate_path = Path(str(candidate_value))
+                if not candidate_path.is_absolute():
+                    candidate_path = art_root / candidate_path
+                if not candidate_path.is_file():
+                    continue
+                try:
+                    score = float(attempt_record.get("score") or 0)
+                except (TypeError, ValueError, OverflowError):
+                    score = 0.0
+                candidate_entries.append({
+                    "attempt": int(attempt_record.get("attempt") or attempt_index + 1),
+                    "score": score,
+                    "path": candidate_path,
+                })
+            if not candidate_entries:
+                candidate_entries = [{"attempt": 0, "score": 0.0, "path": image}]
+            candidate_entries.sort(key=lambda entry: (-entry["score"], entry["attempt"]))
+
+            candidate_reviews = []
+            group_review = None
+            selected_candidate = None
+            for candidate in candidate_entries:
+                candidate_path = candidate["path"]
+                try:
+                    candidate_review = self.review_page(candidate_path, review_context, prompt)
+                except Exception as exc:  # noqa: BLE001 - one bad candidate must not hide the rest
+                    candidate_review = {
+                        "page": page_numbers[0],
+                        "image": str(candidate_path),
+                        "passed": False,
+                        "skipped": False,
+                        "defects": [f"review failed: {type(exc).__name__}: {exc}"],
+                        "expected_characters": cast,
+                        "expected_character_count": len(cast),
+                    }
+                candidate_reviews.append({
+                    "attempt": candidate["attempt"],
+                    "score": candidate["score"],
+                    "path": str(candidate_path),
+                    "passed": candidate_review.get("passed") is True,
+                    "defects": list(candidate_review.get("defects") or []),
+                    "image_sha256": candidate_review.get("image_sha256"),
+                })
+                group_review = candidate_review
+                if candidate_review.get("passed") is True:
+                    selected_candidate = candidate_path
+                    break
+
+            if selected_candidate is not None and selected_candidate.resolve() != image.resolve():
+                image.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(selected_candidate, image)
+            if group_review is None:
                 group_review = {
                     "page": page_numbers[0],
                     "image": str(image),
                     "passed": False,
                     "skipped": False,
-                    "defects": [f"review failed: {type(exc).__name__}: {exc}"],
+                    "defects": ["no reviewable image candidate"],
                     "expected_characters": cast,
                     "expected_character_count": len(cast),
                 }
+            group_review["image"] = str(image)
+            group_review["reviewed_candidate"] = (
+                str(candidate_reviews[-1]["path"]) if candidate_reviews else ""
+            )
+            group_review["selected_candidate"] = (
+                str(selected_candidate) if selected_candidate is not None else None
+            )
+            group_review["candidate_reviews"] = candidate_reviews
+            group_review["candidate_count_available"] = len(candidate_entries)
+            group_review["candidate_count_reviewed"] = len(candidate_reviews)
 
             for page_number in page_numbers:
                 page_review = dict(group_review)
                 page_review["page"] = page_number
                 page_review["spread_pages"] = page_numbers
                 reviews_by_page[page_number] = page_review
+
+            if manifest_payload.get("items"):
+                for manifest_item in manifest_payload["items"]:
+                    try:
+                        manifest_page = int(manifest_item.get("page") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if manifest_page in page_numbers:
+                        manifest_item["visual_review_passed"] = group_review.get("passed") is True
+                        manifest_item["candidate_reviews"] = candidate_reviews
+                        manifest_item["selected_candidate"] = (
+                            str(selected_candidate) if selected_candidate is not None else None
+                        )
+                        manifest_item["selected_candidate_sha256"] = group_review.get("image_sha256")
+                        manifest_item["image"] = str(image)
+
+        if manifest_path and manifest_payload.get("items"):
+            manifest_path.write_text(
+                json.dumps(manifest_payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
 
         reviews = [
             reviews_by_page[page_number]
