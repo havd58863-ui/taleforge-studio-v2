@@ -2,7 +2,7 @@
 """Mirror and inspect the writer feedback JSONL used by train-writer.
 
     HF_TOKEN=... python scripts/writer_data_hf.py upload \
-      --file data/writer_feedback.jsonl --repo youssine/taleforge-writer-data
+      --file data/writer_feedback.jsonl --repo auto
 
     python scripts/writer_data_hf.py summary --file data/writer_feedback.jsonl
 """
@@ -29,7 +29,18 @@ def _resolve_hf_revision(*args, **kwargs):
     return resolve_hf_revision(*args, **kwargs)
 
 
-DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
+def _resolve_repo_id(api, repo: str) -> str:
+    """Resolve the authenticated user's private writer-data dataset."""
+    value = (repo or "").strip()
+    if value and value != "auto":
+        return value
+    user = str(api.whoami().get("name") or "").strip()
+    if not user:
+        raise SystemExit("could not determine Hugging Face user for writer data")
+    return f"{user}/taleforge-writer-data"
+
+
+DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "auto").strip() or "auto"
 
 
 def _load(path: Path) -> List[Dict[str, Any]]:
@@ -69,7 +80,8 @@ def upload(args: argparse.Namespace) -> int:
     from huggingface_hub import HfApi, hf_hub_download
 
     api = HfApi(token=token)
-    repo = args.repo or DEFAULT_REPO
+    api = HfApi(token=token)
+    repo = _resolve_repo_id(api, args.repo or DEFAULT_REPO)
     api.create_repo(repo_id=repo, repo_type="dataset", private=True, exist_ok=True)
     if args.raw:
         api.upload_file(
@@ -132,11 +144,12 @@ def download(args: argparse.Namespace) -> int:
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
         raise SystemExit("HF_TOKEN is required")
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import HfApi, hf_hub_download
 
-    repo = args.repo or DEFAULT_REPO
+    api = HfApi(token=token)
+    repo = _resolve_repo_id(api, args.repo or DEFAULT_REPO)
     revision = _resolve_hf_revision(
-        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset"
+        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset", api=api
     )
     target = Path(args.out)
     target.parent.mkdir(parents=True, exist_ok=True)
