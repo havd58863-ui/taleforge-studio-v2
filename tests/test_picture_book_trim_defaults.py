@@ -7,7 +7,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 
 from app.services.art_pipeline_service import ArtPipelineService
-from app.services.ebook_service import EbookService
+from app.services.ebook_service import EbookService, EbookValidationError
 from app.services.image_prompt_compiler import ImagePromptCompiler
 from app.services.page_layout_service import (
     DEFAULT_TRIM,
@@ -28,6 +28,8 @@ def test_default_picture_book_trim_is_kdp_square_with_exact_bleed():
     assert right.trim_box_mm[2] - right.trim_box_mm[0] == 215.9
     assert right.trim_box_mm[3] - right.trim_box_mm[1] == 215.9
     assert right.page_px == left.page_px == (2588, 2625)
+    assert right.trim_box_px == (0, 38, 2550, 2588)
+    assert left.trim_box_px == (38, 38, 2588, 2588)
     assert right.bleed_mm == KDP_BLEED_MM == 3.175
     assert right.bleed_edges_mm["left"] == 0.0
     assert right.bleed_edges_mm["right"] == 3.175
@@ -125,3 +127,19 @@ def test_epub_spread_crop_uses_trim_area_not_bleed(tmp_path):
         with Image.open(BytesIO(encoded)) as result:
             corner = result.convert("RGB").getpixel((2, 2))
             assert corner[1] > 150 and corner[0] < 80
+
+
+def test_epub_strict_mode_rejects_wrong_source_pixel_geometry(tmp_path):
+    source = tmp_path / "wrong-size.png"
+    Image.new("RGB", (100, 100), (10, 20, 30)).save(source)
+    try:
+        EbookService._image_bytes(
+            str(source),
+            (100, 100),
+            expected_size=(101, 100),
+            strict=True,
+        )
+    except EbookValidationError as exc:
+        assert "geometry mismatch" in str(exc)
+    else:
+        raise AssertionError("strict EPUB export accepted mismatched source geometry")
