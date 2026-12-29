@@ -1451,6 +1451,8 @@ class StudioService:
             log("preflight skipped: no pack folder")
             return codes
         root = Path(current_app.root_path).parent
+        book_path = project_dir / BOOK_FILE
+        book = _read_json(book_path) if book_path.exists() else {}
         trim = str(book.get("trim_size") or "US_8_5_X_8_5")
         candidates = sorted(pack.glob("*_interior.pdf"))
         if candidates:
@@ -1503,7 +1505,10 @@ class StudioService:
         reference = Path(str((reference_data.get("sheet") or {}).get("path") or ""))
         art_manifest = project_dir / "art" / "art_manifest.json"
         visual_review = project_dir / "visual_review.json"
-        gate = PublicationGateService(trim_size="US_6_X_9", page_count=32).evaluate(
+        book_path = project_dir / BOOK_FILE
+        book = _read_json(book_path) if book_path.exists() else {}
+        trim = str(book.get("trim_size") or "US_8_5_X_8_5")
+        gate = PublicationGateService(trim_size=trim, page_count=32).evaluate(
             art_dir=str(project_dir / "art"),
             reference_sheet=str(reference) if reference.is_file() else None,
             reference_manifest=str(reference_manifest) if reference_manifest.exists() else None,
