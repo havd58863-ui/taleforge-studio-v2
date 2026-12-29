@@ -84,3 +84,22 @@ def test_repair_plan_targets_identity_clothing_and_scene_mismatches():
     assert "clothing and props" in plan[3]["prompt_extra"]
     assert "Maya holds a lantern" in plan[3]["prompt_extra"]
     assert "wrong outfit" in plan[3]["negative_extra"]
+
+
+def test_numeric_candidate_failure_requests_print_quality_recovery():
+    service = SceneQualityService()
+    plan = service.repair_plan(
+        {
+            "failures": [
+                {
+                    "page": 3,
+                    "defects": ["no numeric quality-passing image candidate is available"],
+                }
+            ]
+        },
+        {"items": [{"page": 3, "characters": ["Maya"], "shot_spec": {"shot_type": "wide"}}],
+    )
+
+    assert plan[3]["seed_offset"] >= 2003
+    assert "high-resolution print-ready" in plan[3]["prompt_extra"]
+    assert "compression artifacts" in plan[3]["negative_extra"]
