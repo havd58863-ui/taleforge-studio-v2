@@ -396,3 +396,26 @@ def test_project_slug_is_safe_for_arbitrary_user_titles():
         assert re.fullmatch(r"[a-z0-9-]+", slug)
 
     property_check()
+
+
+
+def test_market_dataset_is_not_misrepresented_as_high_confidence_live_demand(tmp_path):
+    dataset_dir = tmp_path / "market"
+    dataset_dir.mkdir()
+    (dataset_dir / "books.csv").write_text(
+        "title,description,category,rating\n"
+        "A Lantern for Luna,A child finds courage in a forest,Juvenile Fiction,4.8\n"
+        "The Sleepy Fox,A fox learns a bedtime routine,Picture Books,4.7\n",
+        encoding="utf-8",
+    )
+    result = MarketResearchService(str(dataset_dir)).analyze_idea(
+        {
+            "title": "A Brave Lantern",
+            "premise": "A child helps a friend in a forest",
+            "setting": "forest",
+        }
+    )
+
+    assert result["basis"] == "dataset"
+    assert result["confidence"] == "medium"
+    assert any("not a live Amazon" in item for item in result["evidence"])
