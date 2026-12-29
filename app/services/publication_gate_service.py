@@ -7,11 +7,13 @@ publication-ready.
 """
 from __future__ import annotations
 
+import hashlib
 import json
-import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.config import strict_production_enabled
 from app.services.page_layout_service import PageLayoutService
 from app.services.quality_service import QualityService
 
@@ -19,13 +21,19 @@ GATE_KEYS = (
     "kdp_margins",
     "art_present",
     "art_complete",
+    "story_page_coverage",
+    "covers_complete",
     "reference_sheet",
     "reference_approval",
     "production_art",
     "dpi_300",
     "character_consistency",
     "scene_consistency",
+    "scene_alignment",
+    "visual_style_bible",
+    "shot_plan",
     "visual_review",
+    "strict_production",
     "proofreading",
     "epub",
     "demo_excluded",
@@ -89,6 +97,63 @@ class PublicationGateService:
             return None
 
     @staticmethod
+    def reference_pack_fingerprint(manifest: Dict[str, Any]) -> str:
+        """Fingerprint the exact reference assets and character descriptors being approved."""
+        assets: List[Dict[str, str]] = []
+        characters = []
+        for character in manifest.get("characters") or []:
+            descriptor = {
+                key: value
+                for key, value in character.items()
+                if key not in {"images", "passed"}
+            }
+            characters.append(descriptor)
+            images = character.get("images") or {}
+            for view in ("close", "medium", "full"):
+                for entry in images.get(view) or []:
+                    if not isinstance(entry, dict) or not entry.get("path"):
+                        continue
+                    path = Path(str(entry["path"])).resolve(strict=True)
+                    if not path.is_file():
+                        raise ValueError("reference asset is not a file")
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                    quality = entry.get("quality") or {}
+                    recorded = str((quality.get("metrics") or {}).get("image_sha256") or "")
+                    if recorded and recorded != digest:
+                        raise ValueError("reference asset changed after quality review")
+                    assets.append({
+                        "character": str(character.get("slug") or character.get("name") or ""),
+                        "view": view,
+                        "filename": path.name,
+                        "sha256": digest,
+                    })
+
+        sheet = manifest.get("sheet") or {}
+        sheet_path_value = str(sheet.get("path") or "").strip()
+        if sheet_path_value:
+            sheet_path = Path(sheet_path_value).resolve(strict=True)
+            if not sheet_path.is_file():
+                raise ValueError("reference sheet is not a file")
+            sheet_digest = hashlib.sha256(sheet_path.read_bytes()).hexdigest()
+            sheet_metrics = ((sheet.get("quality") or {}).get("metrics") or {})
+            recorded_sheet_digest = str(sheet_metrics.get("image_sha256") or "")
+            if recorded_sheet_digest and recorded_sheet_digest != sheet_digest:
+                raise ValueError("reference sheet changed after quality review")
+            assets.append({"character": "", "view": "sheet", "filename": sheet_path.name, "sha256": sheet_digest})
+
+        if not assets:
+            raise ValueError("reference pack contains no fingerprintable assets")
+        canonical = json.dumps(
+            {"characters": characters, "assets": sorted(assets, key=lambda item: (
+                item["character"], item["view"], item["filename"], item["sha256"]
+            ))},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
     def reference_approval(manifest: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         """A production reference pack must be approved and cover every character."""
         if not manifest:
@@ -102,32 +167,125 @@ class PublicationGateService:
         complete = bool(characters)
         for character in characters:
             images = character.get("images") or {}
+            character_paths: set[str] = set()
+            character_hashes: set[str] = set()
             for view in ("close", "medium", "full"):
-                entries = images.get(view) or []
-                if not entries or not any(entry.get("passed") for entry in entries):
+                view_paths: set[str] = set()
+                view_hashes: set[str] = set()
+                for entry in images.get(view) or []:
+                    if not isinstance(entry, dict) or entry.get("passed") is not True:
+                        continue
+                    quality_report = entry.get("quality") or {}
+                    quality_metrics = quality_report.get("metrics") or {}
+                    recorded_hash = str(quality_metrics.get("content_hash") or "")
+                    recorded_sha256 = str(quality_metrics.get("image_sha256") or "")
+                    if (
+                        quality_report.get("passed") is not True
+                        or not recorded_hash
+                        or not recorded_sha256
+                    ):
+                        continue
+                    path_value = str(entry.get("path") or "").strip()
+                    if not path_value:
+                        continue
+                    candidate = Path(path_value)
+                    try:
+                        if not candidate.is_file():
+                            continue
+                        resolved = candidate.resolve()
+                        content_hash = QualityService._hashes(str(resolved))["content_hash"]
+                        image_sha256 = hashlib.sha256(
+                            resolved.read_bytes()
+                        ).hexdigest()
+                    except OSError:
+                        continue
+                    if content_hash != recorded_hash or image_sha256 != recorded_sha256:
+                        continue
+                    view_paths.add(str(resolved))
+                    view_hashes.add(content_hash)
+                if len(view_paths) < 3 or len(view_hashes) < 3:
                     complete = False
                     break
-            if not character.get("passed"):
+                character_paths.update(view_paths)
+                character_hashes.update(view_hashes)
+            if len(character_paths) < 10 or len(character_hashes) < 10:
+                complete = False
+            if character.get("passed") is not True:
                 complete = False
             if not complete:
                 break
         sheet = manifest.get("sheet") or {}
         sheet_quality = sheet.get("quality") or {}
-        sheet_path = Path(str(sheet.get("path", "")))
-        sheet_ok = bool(sheet_quality.get("passed")) and sheet_path.exists()
-        passed = bool(manifest.get("approved")) and complete and sheet_ok
+        sheet_metrics = sheet_quality.get("metrics") or {}
+        sheet_recorded_hash = str(sheet_metrics.get("content_hash") or "")
+        sheet_recorded_sha256 = str(sheet_metrics.get("image_sha256") or "")
+        sheet_value = str(sheet.get("path") or "").strip()
+        sheet_path = Path(sheet_value) if sheet_value else None
+        sheet_current_hash = ""
+        sheet_current_sha256 = ""
+        if sheet_path is not None and sheet_path.is_file():
+            try:
+                resolved_sheet = sheet_path.resolve()
+                sheet_current_hash = QualityService._hashes(str(resolved_sheet))["content_hash"]
+                sheet_current_sha256 = hashlib.sha256(
+                    resolved_sheet.read_bytes()
+                ).hexdigest()
+            except OSError:
+                sheet_current_hash = ""
+                sheet_current_sha256 = ""
+        sheet_ok = bool(
+            sheet_quality.get("passed") is True
+            and sheet_recorded_hash
+            and sheet_current_hash == sheet_recorded_hash
+            and sheet_recorded_sha256
+            and sheet_current_sha256 == sheet_recorded_sha256
+        )
+        approval = manifest.get("approval") or {}
+        approved_by = str(approval.get("approved_by") or "").strip()
+        method = str(approval.get("method") or "").strip()
+        approved_at = str(approval.get("approved_at") or "").strip()
+        recorded_fingerprint = str(approval.get("pack_fingerprint") or "").strip()
+        current_fingerprint = ""
+        try:
+            current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+        except (OSError, RuntimeError, ValueError):
+            current_fingerprint = ""
+        timestamp_ok = False
+        try:
+            parsed_timestamp = datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
+            timestamp_ok = parsed_timestamp.tzinfo is not None
+        except ValueError:
+            timestamp_ok = False
+        human_approval_ok = bool(
+            manifest.get("approved") is True
+            and approved_by
+            and approved_by.lower() not in {"automated-quality-gate", "system", "bot"}
+            and method == "manual_visual_review"
+            and timestamp_ok
+            and recorded_fingerprint
+            and recorded_fingerprint == current_fingerprint
+        )
+        passed = human_approval_ok and complete and sheet_ok
         reason = ""
         if not manifest.get("approved"):
             reason = "reference pack is not approved"
+        elif not human_approval_ok:
+            reason = "human visual approval with a matching reference-pack fingerprint is required"
         elif not complete:
-            reason = "every character needs passing close, medium and full views"
+            reason = (
+                "each character needs three distinct passing images per view "
+                "and at least ten distinct images overall"
+            )
         elif not sheet_ok:
-            reason = "the approved reference sheet is missing or failed its print gate"
+            reason = (
+                "the approved reference sheet is missing, changed after quality review, "
+                "or failed its print gate"
+            )
         return {
             "passed": passed,
             "reason": reason,
             "characters": len(characters),
-            "sheet": str(sheet_path) if sheet_path else "",
+            "sheet": str(sheet_path) if sheet_path is not None else "",
             "sheet_gate": bool(sheet_quality.get("passed")),
         }
 
@@ -168,9 +326,10 @@ class PublicationGateService:
                 chosen = next(
                     (
                         entry for entry in images.get(view) or []
-                        if entry.get("passed")
+                        if isinstance(entry, dict)
+                        and entry.get("passed") is True
                         and entry.get("path")
-                        and Path(entry["path"]).exists()
+                        and Path(entry["path"]).is_file()
                     ),
                     None,
                 )
@@ -222,9 +381,57 @@ class PublicationGateService:
         if not files:
             notes.append("no rendered page or cover art was supplied")
         missing_art = (art_manifest_data or {}).get("missing")
-        checks["art_complete"] = bool(art_manifest_data) and missing_art == 0
+        expected_story_pages = (art_manifest_data or {}).get("expected_story_pages")
+        generated_story_pages = (art_manifest_data or {}).get("generated_story_pages")
+        story_images = (art_manifest_data or {}).get("story_images") or []
+
+        def resolve_art_file(value: Any) -> Optional[Path]:
+            if not value:
+                return None
+            candidate = Path(str(value))
+            if candidate.is_file():
+                return candidate.resolve()
+            if art_dir:
+                rooted = Path(art_dir) / candidate
+                if rooted.is_file():
+                    return rooted.resolve()
+            return None
+
+        def art_file_exists(value: Any) -> bool:
+            return resolve_art_file(value) is not None
+
+        checks["story_page_coverage"] = bool(
+            type(expected_story_pages) is int
+            and expected_story_pages > 0
+            and generated_story_pages == expected_story_pages
+            and len(story_images) == expected_story_pages
+            and all(art_file_exists(image_path) for image_path in story_images)
+        )
+        if not checks["story_page_coverage"]:
+            notes.append("art manifest must prove that every required story page has a real image")
+        cover_manifest = (art_manifest_data or {}).get("covers") or {}
+
+        def cover_file_exists(side: str) -> bool:
+            entry = cover_manifest.get(side) or {}
+            image = entry.get("image") if isinstance(entry, dict) else entry
+            image_path = image.get("path") if isinstance(image, dict) else image
+            return art_file_exists(image_path)
+
+        checks["covers_complete"] = bool(
+            (art_manifest_data or {}).get("covers_complete") is True
+            and cover_file_exists("front")
+            and cover_file_exists("back")
+        )
+        if not checks["covers_complete"]:
+            notes.append("front and back cover artwork must both exist before publication")
+        checks["art_complete"] = bool(
+            art_manifest_data
+            and missing_art == 0
+            and checks["story_page_coverage"]
+            and checks["covers_complete"]
+        )
         if not checks["art_complete"]:
-            notes.append("art manifest must confirm that every required page and cover render completed")
+            notes.append("art manifest must confirm all story pages and both covers are complete")
 
         checks["reference_sheet"] = reference is not None
         if reference is None:
@@ -317,32 +524,106 @@ class PublicationGateService:
         if not checks["scene_consistency"]:
             notes.append("scene consistency failed: an image missed a print gate or duplicated another")
 
-        # The director layer is optional for old packs, but a pack that records
-        # a style bible or shot plan must pass it. This lets existing fixtures
-        # stay valid while a production pack cannot silently omit the new gate.
         style_block = (art_manifest_data or {}).get("visual_style_bible") or {}
-        if style_block.get("path"):
-            checks["visual_style_bible"] = bool(style_block.get("passed"))
-            if not checks["visual_style_bible"]:
-                notes.append("visual style bible failed validation")
+        style_path_value = str(style_block.get("path") or "").strip()
+        style_path = Path(style_path_value) if style_path_value else None
+        checks["visual_style_bible"] = bool(
+            style_block.get("passed") is True
+            and style_path is not None
+            and art_file_exists(style_path)
+        )
+        if not checks["visual_style_bible"]:
+            notes.append("a present, validated visual style bible is required")
+
         plan_block = (art_manifest_data or {}).get("shot_plan") or {}
-        if plan_block.get("path"):
-            portrait_risks = plan_block.get("portrait_risks") or []
-            checks["shot_plan"] = bool(plan_block.get("passed")) and not portrait_risks
-            if not checks["shot_plan"]:
-                notes.append(
-                    "shot plan failed: portrait risk on page(s) "
-                    + ", ".join(str(page) for page in portrait_risks[:8])
-                )
-        strict_visual = os.getenv("STRICT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
+        plan_path_value = str(plan_block.get("path") or "").strip()
+        plan_path = Path(plan_path_value) if plan_path_value else None
+        portrait_risks = plan_block.get("portrait_risks") or []
+        checks["shot_plan"] = bool(
+            plan_block.get("passed") is True
+            and plan_path is not None
+            and art_file_exists(plan_path)
+            and not portrait_risks
+        )
+        if not checks["shot_plan"]:
+            notes.append(
+                "shot plan is missing, failed validation, or has portrait risk on page(s) "
+                + ", ".join(str(page) for page in portrait_risks[:8])
+            )
+
+        scene_alignment = (art_manifest_data or {}).get("scene_alignment") or {}
+        scene_alignment_path_value = str(
+            (art_manifest_data or {}).get("scene_alignment_path") or ""
+        ).strip()
+        scene_alignment_path = (
+            Path(scene_alignment_path_value) if scene_alignment_path_value else None
+        )
+        checks["scene_alignment"] = bool(
+            scene_alignment.get("passed") is True
+            and scene_alignment_path is not None
+            and art_file_exists(scene_alignment_path)
+        )
+        if not checks["scene_alignment"]:
+            notes.append("scene/text alignment must pass before publication")
+
+        strict_mode = strict_production_enabled()
+        checks["strict_production"] = bool(demo or strict_mode)
+        if not checks["strict_production"]:
+            notes.append("non-demo publication requires STRICT_PRODUCTION or APP_ENV=production")
+
         if visual_data is None:
-            checks["visual_review"] = not strict_visual
-            if strict_visual:
-                notes.append("strict production requires an image-first visual review report")
+            checks["visual_review"] = bool(demo)
+            if not demo:
+                notes.append("non-demo production requires a complete image-first visual review report")
         else:
-            checks["visual_review"] = bool(visual_data.get("passed"))
+            review_pages = visual_data.get("pages")
+            review_pages = review_pages if isinstance(review_pages, list) else None
+            page_numbers = [
+                item.get("page")
+                for item in (review_pages or [])
+                if isinstance(item, dict)
+            ]
+            expected_page_numbers = (
+                set(range(1, expected_story_pages + 1))
+                if type(expected_story_pages) is int and expected_story_pages > 0
+                else set()
+            )
+
+            def review_matches_current_art(item: Any) -> bool:
+                if not isinstance(item, dict) or type(item.get("page")) is not int:
+                    return False
+                page_number = item["page"]
+                if page_number < 1 or page_number > len(story_images):
+                    return False
+                expected_image = resolve_art_file(story_images[page_number - 1])
+                reviewed_image = resolve_art_file(item.get("image"))
+                if expected_image is None or reviewed_image != expected_image:
+                    return False
+                try:
+                    current_digest = hashlib.sha256(expected_image.read_bytes()).hexdigest()
+                except OSError:
+                    return False
+                return item.get("image_sha256") == current_digest
+
+            checks["visual_review"] = bool(
+                visual_data.get("passed") is True
+                and review_pages is not None
+                and type(expected_story_pages) is int
+                and expected_story_pages > 0
+                and expected_story_pages == len(review_pages)
+                and len(story_images) == expected_story_pages
+                and len(page_numbers) == len(review_pages)
+                and all(type(page_number) is int for page_number in page_numbers)
+                and set(page_numbers) == expected_page_numbers
+                and all(
+                    isinstance(item, dict)
+                    and item.get("passed") is True
+                    and review_matches_current_art(item)
+                    for item in review_pages
+                )
+            )
             if not checks["visual_review"]:
-                notes.append("image-first visual review failed; regenerate or inpaint the flagged pages")
+                notes.append("image-first review must pass exactly once for every expected story page")
         # No caller may disable proofreading for a non-demo publication.
         # The parameter can make a demo stricter, but production always requires it.
         require_proofreading = (not demo) or bool(proofreading_required)
@@ -370,6 +651,8 @@ class PublicationGateService:
             "checks": checks,
             "notes": notes,
             "art_files": len(files),
+            "expected_story_pages": expected_story_pages,
+            "generated_story_pages": generated_story_pages,
             "reference_sheet": str(reference) if reference is not None else "",
             "reference_manifest": reference_manifest or "",
             "reference_approval": approval,

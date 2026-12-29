@@ -2,7 +2,7 @@
 
     python scripts/verify_upload.py --path .                        # after git clone
     python scripts/verify_upload.py --path . --strict-books         # also require output/library
-    GITHUB_TOKEN=ghp_... python scripts/verify_upload.py --remote havd58863-ui/taleforge-studio
+    GITHUB_TOKEN=ghp_... python scripts/verify_upload.py --remote havd58863-ui/taleforge-studio-v2
 
 Exit code 0 = complete, 1 = something is missing.
 
@@ -12,27 +12,27 @@ are git-ignored by design, so they are reported separately instead of counting a
 from __future__ import annotations
 
 import argparse
-import json
 import os
+import re
 import subprocess
-import urllib.error
-import urllib.request
+
+import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 231
+EXPECTED_CORE_TOTAL = 241
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
     "app": 95,
-    "scripts": 35,
-    "docs": 13,
+    "scripts": 36,
+    "docs": 18,
     "assets": 20,
-    "tests": 25,
-    ".github": 8,
+    "tests": 27,
+    ".github": 9,
     "kaggle": 10,
     "training": 2,
-    "(root)": 23,
+    "(root)": 24,
 }
 
 # Content folders that may grow after delivery; the expected count is a minimum.
@@ -48,6 +48,9 @@ CRITICAL: List[str] = [
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
+    "docs/superpowers/plans/2026-12-28-ci-quality-security-gates.md",
+    "docs/SECURITY_BANDIT_TRIAGE.md", "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md",
+    "tests/test_http_security.py", "hf_revision.py",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
     "requirements.txt", "requirements-lite.txt", "requirements-dev.txt",
@@ -57,6 +60,7 @@ CRITICAL: List[str] = [
     ".github/copilot-instructions.md", ".github/dependabot.yml",
     ".github/workflows/codeql.yml",
     ".github/workflows/ci.yml", ".github/workflows/kaggle-full-auto.yml",
+    ".github/workflows/approve-reference-pack.yml", "scripts/approve_reference_pack.py",
     ".github/workflows/train-lora.yml", ".github/workflows/train-writer.yml",
     ".github/workflows/mirror-kaggle-artifacts.yml",
     "app/__init__.py", "app/config.py", "app/extensions.py", "app/models.py",
@@ -114,6 +118,7 @@ CRITICAL: List[str] = [
     "tests/test_phase1_scene_routing.py",
     "tests/test_phase6_release_readiness.py", "tests/test_phase7_sdxl_lora.py",
     "tests/test_web_dashboard.py", "tests/test_phase9_studio_pro.py",
+    "tests/test_production_security.py",
     "tests/test_kaggle_runner.py", "tests/test_ollama_runtime.py",
     "tests/test_super_resolution.py", "tests/test_publication_gate.py",
     "docs/MASTER_PLAN.md", "docs/TOOLCHAIN.md", "docs/N8N.md", "docs/UPLOAD_GUIDE.md",
@@ -153,16 +158,21 @@ def _gitignored(name: str) -> bool:
     return False
 
 
-def local_files(root: Path) -> Set[str]:
+def local_files(root: Path, *, tracked_only: bool = False) -> Set[str]:
+    """List repository files, optionally excluding all untracked working-tree artifacts."""
+    command = ["git", "ls-files", "--cached"]
+    if not tracked_only:
+        command.extend(["--others", "--exclude-standard"])
     try:
         result = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-            cwd=str(root), capture_output=True, text=True, timeout=60,
+            command, cwd=str(root), capture_output=True, text=True, timeout=60,
         )
-        if result.returncode == 0 and result.stdout.strip():
+        if result.returncode == 0:
             return {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    except Exception:
+    except OSError:
         pass
+    if tracked_only:
+        raise RuntimeError("tracked-only inventory requires a Git checkout")
     skip = {"__pycache__", ".git", ".pytest_cache", ".venv", "node_modules", ".mypy_cache", "instance"}
     files: Set[str] = set()
     for path in root.rglob("*"):
@@ -176,20 +186,26 @@ def local_files(root: Path) -> Set[str]:
 
 
 def remote_files(repo: str, token: str = "") -> Set[str]:
+    """Read a repository tree through the validated HTTPS GitHub API."""
+    if not re.fullmatch(
+        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
+        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?",
+        repo,
+    ):
+        raise SystemExit("repository must use the owner/repository form")
     headers = {"User-Agent": "taleforge-verify"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     for branch in ("main", "master"):
         url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
-        request = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read())
-            return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                continue
-            raise
+        response = requests.get(
+            url, headers=headers, timeout=30, allow_redirects=False
+        )
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        return {item["path"] for item in payload.get("tree", []) if item["type"] == "blob"}
     raise SystemExit(
         "GitHub returned 404 for this repository.\n"
         "Either it is private (add GITHUB_TOKEN and retry) or nothing was pushed yet."
@@ -201,6 +217,10 @@ def main() -> int:
     parser.add_argument("--path", default=".", help="local clone path")
     parser.add_argument("--remote", default="", help="owner/repo — check GitHub instead of disk")
     parser.add_argument("--strict-books", action="store_true", help="require output/library too")
+    parser.add_argument(
+        "--tracked-only", action="store_true",
+        help="inspect only Git-tracked files, excluding temporary test artifacts",
+    )
     args = parser.parse_args()
 
     if args.remote:
@@ -211,7 +231,7 @@ def main() -> int:
         if not root.exists():
             print(f"path not found: {root}")
             return 1
-        files = local_files(root)
+        files = local_files(root, tracked_only=args.tracked_only)
         source = str(root)
 
     by_dir: Dict[str, int] = {}

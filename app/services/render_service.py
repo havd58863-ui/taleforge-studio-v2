@@ -1254,7 +1254,8 @@ class RenderService:
             image = _ImageOps.exif_transpose(handle).convert("RGB")
         image.thumbnail((max_width, max_height), _Image.Resampling.LANCZOS)
         digest = hashlib.sha1(
-            f"{image_path}:{max_width}x{max_height}:{quality}".encode("utf-8")
+            f"{image_path}:{max_width}x{max_height}:{quality}".encode("utf-8"),
+            usedforsecurity=False,
         ).hexdigest()[:12]
         target = Path(temp_dir) / f"screen-{digest}.jpg"
 

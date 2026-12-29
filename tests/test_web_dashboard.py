@@ -151,19 +151,20 @@ def test_pin_gate_protects_dashboard_and_api(app):
 
 
 def test_production_pin_cookie_works_on_tailnet_http(tmp_path):
-    application = create_app(ProductionConfig)
-    application.config.update(
-        TESTING=True,
-        SECRET_KEY="tailnet-login-test-secret",
-        STUDIO_DIR=str(tmp_path / "studio"),
-        STUDIO_JOB_DIR=str(tmp_path / "jobs"),
-        TALEFORGE_ACCESS_PIN="2468",
-    )
+    class TailnetProductionConfig(ProductionConfig):
+        SECRET_KEY = "tailnet-login-test-secret-key-with-at-least-32-characters"
+        TALEFORGE_ACCESS_PIN = "24681357"
+        SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+        STUDIO_DIR = str(tmp_path / "studio")
+        STUDIO_JOB_DIR = str(tmp_path / "jobs")
+
+    application = create_app(TailnetProductionConfig)
+    application.config.update(TESTING=True)
     client = application.test_client()
     base = "http://100.73.9.35:5000"
     login = client.post(
         "/studio/login",
-        data={"pin": " 2468 ", "next": "/dashboard"},
+        data={"pin": " 24681357 ", "next": "/dashboard"},
         base_url=base,
     )
     assert login.status_code == 302

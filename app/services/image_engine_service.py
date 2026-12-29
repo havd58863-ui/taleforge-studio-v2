@@ -50,6 +50,33 @@ import requests
 from PIL import Image, ImageFilter, ImageOps
 
 from app.config import strict_production_enabled
+from hf_revision import resolve_hf_revision
+
+
+def _hf_revision_kwargs(repo_or_path: str, environment_key: str) -> Dict[str, str]:
+    """Pin a Hub download to one immutable repo commit; local paths need no revision."""
+    if Path(str(repo_or_path)).exists():
+        return {}
+    return {
+        "revision": resolve_hf_revision(
+            environment_key,
+            repo_id=str(repo_or_path),
+            repo_type="model",
+        )
+    }
+
+
+def _lora_load_kwargs(
+    repo_or_path: str,
+    environment_key: str,
+    *,
+    weight_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Pin remote LoRA weights to one immutable Hub revision when applicable."""
+    kwargs: Dict[str, Any] = _hf_revision_kwargs(repo_or_path, environment_key)
+    if weight_name:
+        kwargs["weight_name"] = weight_name
+    return kwargs
 
 
 class QualityGateError(RuntimeError):
@@ -1251,8 +1278,13 @@ class ImageEngineService:
         load_kwargs: Dict[str, Any] = {"torch_dtype": dtype, "use_safetensors": True}
         if dtype == torch.float16:
             load_kwargs["variant"] = "fp16"
+        load_kwargs.update(_hf_revision_kwargs(self.model, "HF_IMAGE_MODEL_REVISION"))
         if self.controlnet:
-            controlnet = ControlNetModel.from_pretrained(self.controlnet, torch_dtype=dtype)
+            controlnet = ControlNetModel.from_pretrained(
+                self.controlnet,
+                torch_dtype=dtype,
+                **_hf_revision_kwargs(self.controlnet, "HF_CONTROLNET_REVISION"),
+            )
             pipe = StableDiffusionXLControlNetPipeline.from_pretrained(
                 self.model, controlnet=controlnet, **load_kwargs
             )
@@ -1272,28 +1304,43 @@ class ImageEngineService:
                 adapter_kwargs["subfolder"] = adapter_subfolder
             if self.ip_adapter_weights:
                 adapter_kwargs["weight_name"] = self.ip_adapter_weights
+            adapter_revision_kwargs = _hf_revision_kwargs(
+                self.ip_adapter, "HF_IP_ADAPTER_REVISION"
+            )
+            adapter_kwargs.update(adapter_revision_kwargs)
             pipe.load_ip_adapter(self.ip_adapter, **adapter_kwargs)
             image_encoder = CLIPVisionModelWithProjection.from_pretrained(
                 self.ip_adapter,
                 subfolder=encoder_subfolder,
                 torch_dtype=dtype,
+                revision=adapter_revision_kwargs.get("revision"),
             )
             pipe.register_modules(
                 image_encoder=image_encoder,
                 feature_extractor=CLIPImageProcessor(),
             )
             pipe.set_ip_adapter_scale(self.ip_adapter_scale)
-        for lora in (self.style_lora, self.character_lora):
+        for lora, revision_key in (
+            (self.style_lora, "HF_STYLE_LORA_REVISION"),
+            (self.character_lora, "HF_CHARACTER_LORA_REVISION"),
+        ):
             if not lora:
                 continue
+            # Resolve revisions outside the optional-load handler: strict production
+            # must fail closed rather than silently continue with a mutable LoRA ref.
+            lora_kwargs = _lora_load_kwargs(lora, revision_key)
             try:
-                pipe.load_lora_weights(lora)
+                pipe.load_lora_weights(lora, **lora_kwargs)
             except Exception as exc:  # noqa: BLE001 - a missing optional LoRA must not stop the sheet path
                 print(f"diffusers LoRA skipped: {lora} ({type(exc).__name__}: {exc})", flush=True)
         if self.turbo_lora:
+            turbo_kwargs = _lora_load_kwargs(
+                self.turbo_lora,
+                "HF_TURBO_LORA_REVISION",
+                weight_name=self.turbo_weight_name or None,
+            )
             try:
-                kwargs = {"weight_name": self.turbo_weight_name} if self.turbo_weight_name else {}
-                pipe.load_lora_weights(self.turbo_lora, **kwargs)
+                pipe.load_lora_weights(self.turbo_lora, **turbo_kwargs)
                 print(
                     f"diffusers turbo LoRA loaded: {self.turbo_lora} "
                     f"({self.turbo_steps} steps, cfg {self.turbo_cfg})",

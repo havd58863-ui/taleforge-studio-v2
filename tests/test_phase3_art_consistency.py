@@ -170,7 +170,12 @@ def test_reference_pack_requires_and_records_all_views_and_variants(tmp_path):
         max_retries=1,
         seed_base=7000,
     )
-    assert manifest["approved"] is True
+    # Passing automated image checks must never be treated as human approval.
+    assert manifest["approved"] is False
+    assert manifest["approval"]["requested"] is True
+    assert manifest["approval"]["approved_by"] is None
+    assert manifest["approval"]["status"] == "pending_human_review"
+    assert manifest["approval"]["automated_checks_passed"] is True
     assert len(manifest["characters"]) == 2
     for character in manifest["characters"]:
         assert character["passed"] is True

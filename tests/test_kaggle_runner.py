@@ -1,6 +1,8 @@
 import csv
+import hashlib
 import importlib.util
 import json
+import stat
 import sys
 import zipfile
 from pathlib import Path
@@ -31,6 +33,7 @@ def test_code_archive_contains_runtime_files_and_no_secrets(tmp_path):
 
     assert "app/config.py" in names
     assert "scripts/produce_full_book.py" in names
+    assert "hf_revision.py" in names
     assert "assets/fonts/Andika-Regular.ttf" in names
     assert ".env" not in names
     assert not any("__pycache__" in name for name in names)
@@ -276,7 +279,7 @@ def test_rejected_manuscript_is_recorded_in_production_lessons(tmp_path, monkeyp
     assert payload["entries"][0]["craft_score"] == 73.0
 
 
-def test_reference_pack_status_stops_on_unapproved_manifest(tmp_path):
+def test_reference_pack_status_rejects_legacy_approved_flag_without_human_attestation(tmp_path):
     spec = importlib.util.spec_from_file_location(
         "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
     )
@@ -286,33 +289,48 @@ def test_reference_pack_status_stops_on_unapproved_manifest(tmp_path):
     out = tmp_path / "out"
     (out / "references").mkdir(parents=True)
     manifest = {
-        "approved": False,
-        "approval": {"all_characters": False, "close_medium_full": True, "sheet": False},
+        "approved": True,
+        "approval": {
+            "all_characters": True,
+            "close_medium_full": True,
+            "sheet": True,
+            "approved_by": "automated-quality-gate",
+            "method": "automated-quality-gate",
+        },
+        "characters": [],
+        "sheet": {},
     }
     (out / "references" / "reference_manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
+
     approved, reason = module._reference_pack_status(out)
     assert approved is False
-    assert "all_characters" in reason
-    assert "sheet" in reason
-
-    manifest["approved"] = True
-    (out / "references" / "reference_manifest.json").write_text(
-        json.dumps(manifest), encoding="utf-8"
-    )
-    approved, reason = module._reference_pack_status(out)
-    assert approved is True
+    assert "human" in reason.lower()
 
 
-def test_publication_ready_requires_explicit_true(tmp_path):
+def test_publication_ready_requires_both_exact_release_and_job_reports(tmp_path):
     report = tmp_path / "output" / "full-auto" / "release_report.json"
     report.parent.mkdir(parents=True)
-    report.write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
-    (tmp_path / "job_report.json").write_text(json.dumps({"publication_ready": False}), encoding="utf-8")
+    job = tmp_path / "job_report.json"
+    report.write_text(
+        json.dumps({"status": "FAIL", "publication_ready": False}),
+        encoding="utf-8",
+    )
+    job.write_text(
+        json.dumps({"status": "failed", "run_type": "publication", "publication_ready": False}),
+        encoding="utf-8",
+    )
     assert runner._publication_ready(tmp_path) is False
 
-    report.write_text(json.dumps({"publication_ready": True}), encoding="utf-8")
+    report.write_text(
+        json.dumps({"status": "PASS", "publication_ready": True}),
+        encoding="utf-8",
+    )
+    job.write_text(
+        json.dumps({"status": "complete", "run_type": "publication", "publication_ready": True}),
+        encoding="utf-8",
+    )
     assert runner._publication_ready(tmp_path) is True
 
 
@@ -345,3 +363,341 @@ def test_fetch_only_downloads_without_pushing(tmp_path, monkeypatch):
     )
     assert runner.main() == 0
     assert calls == [("tester/taleforge-full-auto", str(tmp_path))]
+
+
+
+def test_safe_archive_extraction_rejects_parent_and_absolute_paths(tmp_path):
+    archive = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("../escaped.txt", "outside")
+        bundle.writestr("/absolute.txt", "outside")
+    destination = tmp_path / "extracted"
+
+    try:
+        runner._safe_extract_zip(archive, destination)
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("unsafe archive paths must be rejected")
+
+    assert not (tmp_path / "escaped.txt").exists()
+    assert not (tmp_path / "absolute.txt").exists()
+
+
+def test_safe_archive_extraction_rejects_symlink_members(tmp_path):
+    archive = tmp_path / "symlink.zip"
+    info = zipfile.ZipInfo("escape")
+    info.create_system = 3
+    info.external_attr = (stat.S_IFLNK | 0o777) << 16
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(info, "../../outside.txt")
+
+    try:
+        runner._safe_extract_zip(archive, tmp_path / "extracted")
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("symlink members must be rejected")
+
+
+def test_safe_archive_extraction_keeps_all_members_under_destination(tmp_path):
+    archive = tmp_path / "safe.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("output/full-auto/release_report.json", '{"status":"PASS"}')
+        bundle.writestr("job_report.json", '{"status":"complete"}')
+    destination = tmp_path / "extracted"
+
+    runner._safe_extract_zip(archive, destination)
+
+    assert (destination / "output/full-auto/release_report.json").is_file()
+    assert (destination / "job_report.json").is_file()
+
+
+def test_full_auto_requires_passing_release_and_job_reports(tmp_path):
+    release = tmp_path / "output" / "full-auto" / "release_report.json"
+    release.parent.mkdir(parents=True)
+    release.write_text(
+        json.dumps({"status": "PASS", "publication_ready": True}),
+        encoding="utf-8",
+    )
+    job = tmp_path / "job_report.json"
+    job.write_text(
+        json.dumps({
+            "status": "complete",
+            "run_type": "publication",
+            "publication_ready": True,
+        }),
+        encoding="utf-8",
+    )
+
+    assert runner._require_publication_ready(tmp_path)["publication_ready"] is True
+
+    job.write_text(
+        json.dumps({
+            "status": "failed",
+            "run_type": "publication",
+            "publication_ready": True,
+        }),
+        encoding="utf-8",
+    )
+    try:
+        runner._require_publication_ready(tmp_path)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a failed Kaggle job must not pass the publication gate")
+
+
+def test_full_auto_rejects_release_report_without_pass_status(tmp_path):
+    release = tmp_path / "output" / "full-auto" / "release_report.json"
+    release.parent.mkdir(parents=True)
+    release.write_text(
+        json.dumps({"status": "FAIL", "publication_ready": True}),
+        encoding="utf-8",
+    )
+    (tmp_path / "job_report.json").write_text(
+        json.dumps({
+            "status": "complete",
+            "run_type": "publication",
+            "publication_ready": True,
+        }),
+        encoding="utf-8",
+    )
+
+    try:
+        runner._require_publication_ready(tmp_path)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("publication_ready without status PASS must be rejected")
+
+
+def test_kaggle_api_token_takes_priority_over_legacy_key(monkeypatch):
+    monkeypatch.setenv("KAGGLE_USERNAME", "tester")
+    monkeypatch.setenv("KAGGLE_KEY", "legacy-read-only-key")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "KGAT_new-write-token")
+    monkeypatch.setattr(
+        runner,
+        "_resolve_username",
+        lambda env, username, token: username or "tester",
+    )
+
+    env, username = runner._credentials()
+
+    assert username == "tester"
+    assert env["KAGGLE_API_TOKEN"] == "KGAT_new-write-token"
+    assert "KAGGLE_KEY" not in env
+
+
+def test_kernel_zip_unpack_rejects_path_traversal(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    dataset = tmp_path / "input" / "taleforge-code"
+    dataset.mkdir(parents=True)
+    with zipfile.ZipFile(dataset / "taleforge-code.zip", "w") as bundle:
+        bundle.writestr("../escaped.py", "raise SystemExit(0)")
+    monkeypatch.setattr(module, "INPUT", tmp_path / "input")
+    monkeypatch.setattr(module, "REPO", tmp_path / "repo")
+
+    try:
+        module.unpack_code()
+    except (ValueError, RuntimeError):
+        pass
+    else:
+        raise AssertionError("kernel bootstrap must reject ZIP path traversal")
+
+    assert not (tmp_path / "escaped.py").exists()
+
+
+def test_kernel_run_result_classifier_never_marks_failed_publication_complete(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    status, error = module._classify_run_result(
+        "publication",
+        1,
+        {"status": "FAIL", "publication_ready": False},
+    )
+
+    assert status == "failed"
+    assert error
+
+
+def test_demo_and_scene_probe_are_complete_but_never_publication_ready(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    demo = module._classify_run_result(
+        "demo", 0, {"status": "PASS", "publication_ready": False}
+    )
+    probe = module._classify_run_result(
+        "scene_probe", 0, {"status": "PASS", "publication_ready": False}
+    )
+
+    assert demo[0] == "complete"
+    assert probe[0] == "complete"
+    assert demo[2] is False
+    assert probe[2] is False
+
+
+
+def test_full_auto_publication_requires_a_sha256_reference_fingerprint():
+    try:
+        runner._validate_reference_fingerprint("publication", "")
+    except ValueError as exc:
+        assert "fingerprint" in str(exc).lower()
+    else:
+        raise AssertionError("full publication must require a human-approved reference fingerprint")
+
+    try:
+        runner._validate_reference_fingerprint("publication", "not-a-sha")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("malformed reference fingerprints must be rejected")
+
+    assert runner._validate_reference_fingerprint("scene_probe", "") == ""
+
+
+def test_kernel_config_records_the_exact_approved_reference_dataset(tmp_path):
+    job_dir = ROOT / "kaggle" / "jobs" / "full-auto"
+    stage, _ = runner._prepare_kernel(
+        tmp_path,
+        job_dir,
+        "tester",
+        "tester/taleforge-code",
+        "",
+        True,
+        extra_datasets=["tester/taleforge-approved-ref-abcdef123456"],
+        approved_reference_fingerprint="a" * 64,
+        approved_reference_dataset="tester/taleforge-approved-ref-abcdef123456",
+    )
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    metadata = json.loads((stage / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert config["approved_reference_fingerprint"] == "a" * 64
+    assert config["approved_reference_dataset"] == "tester/taleforge-approved-ref-abcdef123456"
+    assert "tester/taleforge-approved-ref-abcdef123456" in metadata["dataset_sources"]
+
+
+def test_kernel_refuses_publication_when_approved_reference_pack_is_missing(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel", ROOT / "kaggle" / "jobs" / "full-auto" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "INPUT", tmp_path / "input")
+    monkeypatch.setenv("TALEFORGE_REFERENCE_FINGERPRINT", "a" * 64)
+    monkeypatch.setenv("TALEFORGE_APPROVED_REFERENCE_DATASET", "tester/taleforge-approved-ref-abcdef123456")
+
+    try:
+        module.discover_approved_reference_pack()
+    except (RuntimeError, FileNotFoundError, ValueError):
+        pass
+    else:
+        raise AssertionError("publication must fail before generation when no approved reference pack is mounted")
+
+
+
+def _load_full_auto_kernel():
+    spec = importlib.util.spec_from_file_location(
+        "full_auto_kernel_scene_attestation",
+        ROOT / "kaggle" / "jobs" / "full-auto" / "main.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write_approved_probe_bundle(tmp_path):
+    reference_root = tmp_path / "reference_pack"
+    reference_root.mkdir()
+    approval_root = tmp_path
+    scene_art = approval_root / "scene_art"
+    scene_art.mkdir()
+    reviews = []
+    approved_reviews = []
+    for page in (1, 2, 8):
+        image = scene_art / f"page_{page:03d}.png"
+        image.write_bytes(f"scene-{page}".encode("utf-8"))
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        reviews.append({
+            "page": page,
+            "passed": True,
+            "image": f"scene_art/{image.name}",
+            "image_sha256": digest,
+        })
+        approved_reviews.append({
+            "page": page,
+            "filename": image.name,
+            "sha256": digest,
+        })
+    report = {
+        "status": "PASS",
+        "failures": 0,
+        "pages": [1, 2, 8],
+        "reviews": reviews,
+    }
+    report_path = approval_root / "scene_probe_report.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    manifest = {
+        "approval": {
+            "scene_probe_sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+            "scene_probe_reviews": approved_reviews,
+        }
+    }
+    (reference_root / "reference_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    return reference_root, report_path, scene_art
+
+
+def test_kernel_verifies_scene_probe_report_and_three_exact_scene_digests(tmp_path):
+    module = _load_full_auto_kernel()
+    reference_root, report_path, scene_art = _write_approved_probe_bundle(tmp_path)
+
+    verified = module._verify_approved_scene_probe(reference_root)
+
+    assert verified["status"] == "PASS"
+    assert len(verified["reviews"]) == 3
+
+
+def test_kernel_rejects_scene_probe_report_changed_after_human_approval(tmp_path):
+    module = _load_full_auto_kernel()
+    reference_root, report_path, scene_art = _write_approved_probe_bundle(tmp_path)
+    report_path.write_text(report_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+
+    try:
+        module._verify_approved_scene_probe(reference_root)
+    except RuntimeError as exc:
+        assert "scene probe" in str(exc).lower()
+    else:
+        raise AssertionError("changed scene-probe report must invalidate human approval")
+
+
+def test_kernel_rejects_scene_probe_image_changed_after_human_approval(tmp_path):
+    module = _load_full_auto_kernel()
+    reference_root, report_path, scene_art = _write_approved_probe_bundle(tmp_path)
+    image = scene_art / "page_002.png"
+    image.write_bytes(b"changed-after-approval")
+
+    try:
+        module._verify_approved_scene_probe(reference_root)
+    except RuntimeError as exc:
+        assert "scene" in str(exc).lower() or "image" in str(exc).lower()
+    else:
+        raise AssertionError("changed probe images must invalidate human approval")

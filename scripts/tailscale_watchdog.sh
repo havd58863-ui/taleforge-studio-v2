@@ -11,6 +11,7 @@ mkdir -p output
 
 PORT="${PORT:-5000}"
 HOST="${HOST:-127.0.0.1}"
+APP_ENV="${APP_ENV:-development}"
 INTERVAL="${WATCHDOG_INTERVAL:-15}"
 USERSPACE="${TAILSCALE_USERSPACE:-0}"
 if [ -n "${COLAB_GPU:-}" ] || [ -n "${COLAB_RELEASE_TAG:-}" ]; then
@@ -57,7 +58,7 @@ start_flask() {
   if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
     return 0
   fi
-  log "Flask health failed; restarting threaded server"
+  log "Studio health failed; restarting (APP_ENV=$APP_ENV)"
   if [ -f output/tailscale_ui.pid ]; then
     old_pid="$(cat output/tailscale_ui.pid 2>/dev/null || true)"
     if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
@@ -65,7 +66,18 @@ start_flask() {
       sleep 1
     fi
   fi
-  HOST="$HOST" PORT="$PORT" nohup python run_server.py >> output/tailscale_ui.log 2>&1 &
+  if [ "$APP_ENV" = "production" ] || [ "$APP_ENV" = "prod" ]; then
+    if ! command -v gunicorn >/dev/null 2>&1; then
+      log "Gunicorn missing; cannot restart production Studio"
+      return 1
+    fi
+    APP_ENV=production HOST="$HOST" PORT="$PORT" nohup \
+      gunicorn --bind "$HOST:$PORT" --workers 1 --threads 8 --timeout 0 \
+        --access-logfile - --error-logfile - wsgi:app \
+        >> output/tailscale_ui.log 2>&1 &
+  else
+    HOST="$HOST" PORT="$PORT" nohup python run_server.py >> output/tailscale_ui.log 2>&1 &
+  fi
   echo $! > output/tailscale_ui.pid
   sleep 2
 }
