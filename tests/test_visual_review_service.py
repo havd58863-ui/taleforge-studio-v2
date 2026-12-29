@@ -23,11 +23,7 @@ class _FakeVisionLLM:
             self.user_prompt = str(args[1])
         else:
             self.user_prompt = str(kwargs.get("user_prompt", ""))
-        return SimpleNamespace(
-            text=json.dumps(self.payload),
-            model="test-vision",
-            latency_ms=1,
-        )
+        return SimpleNamespace(text=json.dumps(self.payload), model="test-vision", latency_ms=1)
 
 
 def _valid_payload(**overrides):
@@ -59,16 +55,15 @@ def _image(path: Path) -> Path:
 
 
 def test_visual_review_rejects_anatomy_failure_even_when_model_claims_passed(tmp_path):
-    llm = _FakeVisionLLM(_valid_payload(anatomy_ok=False))
-    service = VisualReviewService(llm=llm)
+    service = VisualReviewService(llm=_FakeVisionLLM(_valid_payload(anatomy_ok=False)))
     result = service.review_page(
+        _image(tmp_path / "page.png"),
         {
             "page": 1,
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
         },
-        _image(tmp_path / "page.png"),
         prompt={"positive": "storybook forest bridge"},
     )
 
@@ -79,15 +74,14 @@ def test_visual_review_rejects_anatomy_failure_even_when_model_claims_passed(tmp
 def test_visual_review_rejects_missing_required_boolean_checks(tmp_path):
     payload = _valid_payload()
     payload.pop("identity_match")
-    llm = _FakeVisionLLM(payload)
-    result = VisualReviewService(llm=llm).review_page(
+    result = VisualReviewService(llm=_FakeVisionLLM(payload)).review_page(
+        _image(tmp_path / "page.png"),
         {
             "page": 1,
             "scene": "Maya crosses the forest bridge",
             "expected_characters": ["Maya"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
         },
-        _image(tmp_path / "page.png"),
         prompt={"positive": "storybook forest bridge"},
     )
 
@@ -96,15 +90,16 @@ def test_visual_review_rejects_missing_required_boolean_checks(tmp_path):
 
 
 def test_visual_review_rejects_wrong_character_count(tmp_path):
-    llm = _FakeVisionLLM(_valid_payload(character_count=1))
-    result = VisualReviewService(llm=llm).review_page(
+    result = VisualReviewService(
+        llm=_FakeVisionLLM(_valid_payload(character_count=1))
+    ).review_page(
+        _image(tmp_path / "page.png"),
         {
             "page": 1,
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
         },
-        _image(tmp_path / "page.png"),
         prompt={"positive": "storybook forest bridge"},
     )
 
@@ -117,12 +112,12 @@ def test_visual_review_requires_expected_cast_and_exact_shot_metadata(tmp_path):
     payload = _valid_payload()
     payload.pop("observed_shot_type")
     result = VisualReviewService(llm=_FakeVisionLLM(payload)).review_page(
+        _image(tmp_path / "page.png"),
         {
             "page": 1,
             "scene": "Maya crosses the forest bridge",
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
         },
-        _image(tmp_path / "page.png"),
         prompt={"positive": "storybook forest bridge"},
     )
 
@@ -146,11 +141,13 @@ def test_review_book_uses_scene_manifest_cast_as_expected_characters(tmp_path):
             }
         ]
     }
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     llm = _FakeVisionLLM(_valid_payload())
     result = VisualReviewService(llm=llm).review_book(
         {"title": "Forest Bridge", "pages": [{"page": 1, "scene": "Maya and Noor cross"}]},
         art_dir,
-        scene_manifest=manifest,
+        scene_manifest=manifest_path,
     )
 
     assert result["passed"] is True
