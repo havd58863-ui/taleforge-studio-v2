@@ -418,12 +418,17 @@ class ArtPipelineService:
                 book.get("idea") or book,
             )
             style_bible = style_bible_for(preset, style_bible)
+        reading_direction = str(book.get("reading_direction") or "ltr").lower()
         spec = PageLayoutService.build_cover_layout(
-            trim_size=trim_size, page_count=page_count, paper=paper
+            trim_size=trim_size,
+            page_count=page_count,
+            paper=paper,
+            reading_direction=reading_direction,
         )
         width, height = spec.page_px
         title = str(book.get("title", "Storybook"))
         palette = style_bible.get("palette") or []
+        barcode_corner = "lower-left" if reading_direction == "rtl" else "lower-right"
         prompt = self.compiler.compile(
             {
                 "title": f"{title} — full-wrap cover",
@@ -431,7 +436,7 @@ class ArtPipelineService:
                     "One seamless full-wrap picture-book cover illustration that runs "
                     "continuously across the back cover, spine and front cover. "
                     "The hero is small enough to leave the sky and a quiet corner for type; "
-                    "the lower-right back-cover corner is calm, uncluttered and free of lettering "
+                    f"the {barcode_corner} back-cover corner is calm, uncluttered and free of lettering "
                     "for the KDP barcode. No barcode box, no white panel, no border, no fold line."
                 ),
                 "camera": "wide_establishing",
@@ -499,20 +504,17 @@ class ArtPipelineService:
         bleed = float(spec["bleed_mm"])
         front = spec["front"]
         back = spec["back"]
-        boxes = {
-            "front": (
-                int(round(float(front["x_mm"]) * scale)),
-                0,
-                int(round((float(front["x_mm"]) + float(front["width_mm"]) + bleed) * scale)),
-                height,
-            ),
-            "back": (
-                0,
-                0,
-                int(round((float(back["x_mm"]) + float(back["width_mm"]) + bleed) * scale)),
-                height,
-            ),
-        }
+        boxes = {}
+        for side, panel in (("front", front), ("back", back)):
+            panel_x = float(panel["x_mm"])
+            panel_right = panel_x + float(panel["width_mm"])
+            if panel_x <= bleed + 0.01:
+                # Left panel owns the outside bleed on the left edge.
+                box = (0, 0, int(round(panel_right * scale)), height)
+            else:
+                # Right panel owns the outside bleed on the right edge.
+                box = (int(round(panel_x * scale)), 0, width, height)
+            boxes[side] = box
         paths: Dict[str, str] = {}
         for side, box in boxes.items():
             crop = image.crop(box)
