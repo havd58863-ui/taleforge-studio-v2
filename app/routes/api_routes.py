@@ -765,6 +765,8 @@ def ebook():
             trim_size=payload.get("trim_size", "US_6_X_9"),
             reading_direction=payload.get("reading_direction", "ltr"),
         )
+    except ValueError:
+        return jsonify({"error": "invalid_ebook_image_path"}), 400
     except EbookValidationError as exc:
         return jsonify({"error": "ebook_validation_failed", "message": str(exc)}), 400
     return jsonify({"path": path, "language": variant.language})
