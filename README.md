@@ -574,8 +574,9 @@ Add these under **Settings → Secrets and variables → Actions**. Never put va
 | `KAGGLE_USERNAME` | Recommended explicit Kaggle account name used to name private datasets. |
 | `HF_TOKEN` | Hugging Face token with write permission for private datasets. |
 | `TALEFORGE_OLLAMA_SHELF_DATASET` | Kaggle dataset ID containing the pinned Gemma/Ollama model shelf used by the GPU kernel. |
+| `TALEFORGE_KAGGLE_SECRETS_DATASET` | Optional private Kaggle dataset containing `secrets.json` for kernel-side HF uploads in LoRA/writer training; not required for full-auto book acceptance. |
 
-Optional: `HF_REFERENCES_REPO` selects the private dataset for pending and approved reference packs; without it, the workflow uses `<HF username>/taleforge-references`. `HF_REPO_ID` selects the private dataset for successful production output; without it, the runner uses its TaleForge output dataset default.
+Optional: `HF_REFERENCES_REPO` selects the private dataset for pending and approved reference packs; without it, the workflow uses `<HF username>/taleforge-references`. `HF_REPO_ID` selects the private dataset for successful production output; without it, the runner uses its TaleForge output dataset default. Training jobs that mirror artifacts from inside Kaggle need a private `<Kaggle username>/taleforge-secrets` dataset with a `secrets.json` containing `HF_TOKEN`, or an explicit `TALEFORGE_KAGGLE_SECRETS_DATASET` secret. This is separate from the full-auto book workflow, which uploads its private evidence from GitHub Actions.
 
 Do not substitute a read-only legacy Kaggle key for `KAGGLE_API_TOKEN`: the acceptance run must publish a private approved-reference dataset before starting the production kernel.
 
