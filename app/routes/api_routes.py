@@ -53,62 +53,6 @@ def _out_dir() -> Path:
     return path
 
 
-_QUALITY_IMAGE_ROOTS = {
-    "output": "OUTPUT_DIR",
-    "studio": "STUDIO_DIR",
-    "private": "PRIVATE_DATA_DIR",
-    "generated": "GENERATED_DIR",
-    "references": "REFERENCE_DIR",
-}
-_QUALITY_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
-
-
-def _resolve_quality_image_path(root_name: object, relative_path: object) -> Path:
-    """Resolve an image strictly beneath a configured TaleForge storage root."""
-    if not isinstance(root_name, str) or root_name not in _QUALITY_IMAGE_ROOTS:
-        raise LookupError("invalid_image_root")
-    if not isinstance(relative_path, str) or not relative_path:
-        raise ValueError("invalid_image_path")
-
-    # Only POSIX-style relative paths are accepted by this API on every host OS.
-    # Reject platform-specific roots, traversal, empty/dot components and NULs
-    # before joining anything to a trusted storage directory.
-    if (
-        "\\x00" in relative_path
-        or "\\\\" in relative_path
-        or ":" in relative_path
-        or relative_path.startswith(("/", "~"))
-    ):
-        raise ValueError("invalid_image_path")
-    parts = relative_path.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        raise ValueError("invalid_image_path")
-    if Path(parts[-1]).suffix.lower() not in _QUALITY_IMAGE_SUFFIXES:
-        raise ValueError("invalid_image_path")
-
-    config_key = _QUALITY_IMAGE_ROOTS[root_name]
-    configured_root = current_app.config.get(config_key)
-    if not configured_root:
-        raise LookupError("invalid_image_root")
-    try:
-        root = Path(configured_root).resolve(strict=True)
-        if not root.is_dir():
-            raise LookupError("invalid_image_root")
-        safe_candidate = safe_join(str(root), relative_path)
-        if safe_candidate is None:
-            raise ValueError("invalid_image_path")
-        candidate = Path(safe_candidate).resolve(strict=True)
-        candidate.relative_to(root)
-    except LookupError:
-        raise
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise ValueError("invalid_image_path") from exc
-
-    if not candidate.is_file():
-        raise ValueError("invalid_image_path")
-    return candidate
-
-
 # ---------- health ----------
 @api_bp.route("/health")
 def health():
@@ -695,12 +639,19 @@ def images_fit():
 @api_bp.route("/quality/image", methods=["POST"])
 def quality_image():
     payload = _payload()
-    try:
-        path = _resolve_quality_image_path(payload.get("root"), payload.get("image"))
-    except LookupError:
+    root_name = payload.get("root")
+    root_keys = {
+        "output": "OUTPUT_DIR",
+        "studio": "STUDIO_DIR",
+        "private": "PRIVATE_DATA_DIR",
+        "generated": "GENERATED_DIR",
+        "references": "REFERENCE_DIR",
+    }
+    if not isinstance(root_name, str) or root_name not in root_keys:
         return jsonify({"error": "invalid_image_root"}), 400
-    except ValueError:
-        return jsonify({"error": "invalid_image_path"}), 400
+    trusted_root = current_app.config.get(root_keys[root_name])
+    if not trusted_root:
+        return jsonify({"error": "invalid_image_root"}), 400
 
     try:
         page = (
@@ -712,15 +663,15 @@ def quality_image():
     if not all(math.isfinite(value) and value > 0 for value in page):
         return jsonify({"error": "invalid_page_dimensions"}), 400
 
-    root_config_key = _QUALITY_IMAGE_ROOTS[str(payload.get("root"))]
-    trusted_root = Path(current_app.config[root_config_key]).resolve(strict=True)
-    return jsonify(
-        QualityService.evaluate_image(
-            str(path),
-            page_mm=page,
+    try:
+        result = QualityService.evaluate_image_from_root(
+            payload.get("image"),
             allowed_root=str(trusted_root),
+            page_mm=page,
         )
-    )
+    except (ValueError, OSError, RuntimeError):
+        return jsonify({"error": "invalid_image_path"}), 400
+    return jsonify(result)
 
 
 @api_bp.route("/images/cmyk", methods=["POST"])
