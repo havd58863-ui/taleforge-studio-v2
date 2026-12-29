@@ -30,7 +30,7 @@ class AmazonKDPService:
     @staticmethod
     def validate(product: Dict[str, Any]) -> List[str]:
         warnings: List[str] = []
-        trim = product.get("trim_size", "6x9")
+        trim = product.get("trim_size", "8.5x8.5")
         if trim not in KDP_TRIM_SIZES:
             warnings.append(f"trim_size '{trim}' is not a standard KDP trim ({', '.join(KDP_TRIM_SIZES)})")
         if int(product.get("page_count", 0)) < 24:
@@ -50,7 +50,7 @@ class AmazonKDPService:
             description=product.get("description", "A beautifully illustrated storybook for children."),
             keywords=product.get("keywords", ["children storybook", "storybook", "gift for kids"])[:7],
             category=product.get("category", "Children's Books"),
-            trim_size=product.get("trim_size", "6x9"),
+            trim_size=product.get("trim_size", "8.5x8.5"),
             page_count=int(product.get("page_count", 24)),
             age_range=product.get("age_range", product.get("age_group", "4-8")),
             language=product.get("language", "en"),
