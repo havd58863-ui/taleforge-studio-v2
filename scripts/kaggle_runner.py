@@ -486,7 +486,7 @@ def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
         seen: set[str] = set()
         for member in members:
             name = member.filename
-            if not name or "\\x00" in name or "\\\\" in name:
+            if not name or chr(0) in name or chr(92) in name:
                 raise ValueError("archive contains an invalid member path")
             normalized = name[:-1] if member.is_dir() and name.endswith("/") else name
             posix = PurePosixPath(normalized)
