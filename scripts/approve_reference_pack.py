@@ -268,10 +268,11 @@ def _approve_and_upload(args: argparse.Namespace) -> tuple[str, str]:
             confirm_references=args.confirm_references,
             confirm_scenes=args.confirm_scenes,
         )
-        approved["approval"]["source_hf_repo_id"] = repo_id
-        approved["approval"]["source_hf_revision"] = revision
+        persisted_approval = json.loads(manifest_path.read_text(encoding="utf-8"))
+        persisted_approval.setdefault("approval", {})["source_hf_repo_id"] = repo_id
+        persisted_approval["approval"]["source_hf_revision"] = revision
         manifest_path.write_text(
-            json.dumps(approved, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(persisted_approval, ensure_ascii=False, indent=2) + "\\n",
             encoding="utf-8",
         )
         fingerprint = approved["approval"]["pack_fingerprint"]
