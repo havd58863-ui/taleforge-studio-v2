@@ -195,6 +195,17 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
         str(path.resolve()) for path in sorted(art_dir.glob("page_*.png"))
     ]
     expected_pages = len(story_paths)
+    story_images = []
+    for page_number, image_path in enumerate(story_paths, start=1):
+        outer_side = "right" if page_number % 2 == 1 else "left"
+        story_images.append({
+            "path": image_path,
+            "page": page_number,
+            "physical_page": page_number,
+            "wide": False,
+            "outer_side": outer_side,
+            "gutter_side": "left" if outer_side == "right" else "right",
+        })
     cover_paths = {}
     for side in ("front", "back"):
         cover = art_dir / f"cover_{side}.png"
@@ -211,7 +222,7 @@ def _write_manifests(tmp_path, reference, approved=True, placeholder=False):
                 "missing": 0,
                 "expected_story_pages": expected_pages,
                 "generated_story_pages": expected_pages,
-                "story_images": story_paths,
+                "story_images": story_images,
                 "covers": cover_paths,
                 "covers_complete": True,
                 "scene_alignment": {"passed": True},
