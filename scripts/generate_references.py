@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate and approve the professional character reference pack.
+"""Generate a pending character reference pack for human visual review.
 
     python scripts/generate_references.py \
       --book assets/manuscripts/luna_and_the_lantern_forest.json \
       --out secure_data/references/luna_and_the_lantern_forest \
-      --approve --copy-to-training
+      --approve --copy-to-training  # request a review; never approves automatically
 
 The pack contains close-up, waist-up and full-body views for every character,
 a clean reference sheet for scene generation and a labeled sheet for review.
@@ -30,7 +30,7 @@ def main() -> int:
     parser.add_argument("--book", required=True, help="manuscript JSON with characters")
     parser.add_argument("--out", required=True, help="reference pack output folder")
     parser.add_argument("--approve", action="store_true",
-                        help="mark the pack approved only if every measured check passes")
+                        help="request human review after automated checks (does not approve)")
     parser.add_argument("--copy-to-training", action="store_true", default=True)
     parser.add_argument("--no-copy-to-training", action="store_true")
     parser.add_argument("--max-retries", type=int, default=2)
@@ -52,7 +52,10 @@ def main() -> int:
         engine_name=args.engine,
     )
 
+    approval = manifest.get("approval") or {}
     print(f"approved       : {manifest.get('approved')}")
+    print(f"approval status: {approval.get('status', 'pending_human_review')}")
+    print(f"automated pass : {approval.get('automated_checks_passed', False)}")
     print(f"characters     : {len(manifest.get('characters') or [])}")
     for character in manifest.get("characters") or []:
         counts = {
@@ -64,9 +67,11 @@ def main() -> int:
     print(f"sheet          : {sheet.get('path')}")
     print(f"sheet gate     : {(sheet.get('quality') or {}).get('passed')}")
     print(f"manifest       : {Path(args.out) / 'reference_manifest.json'}")
-    if args.approve and not manifest.get("approved"):
-        print("reference approval failed; see reference_manifest.json")
+    if not approval.get("automated_checks_passed"):
+        print("reference quality checks failed; inspect the pending pack and regenerate failed views")
         return 2
+    if args.approve:
+        print("automatic approval is disabled; human visual review is required")
     return 0
 
 

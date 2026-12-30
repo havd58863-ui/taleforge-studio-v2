@@ -15,16 +15,20 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from hf_revision import resolve_hf_revision
 DEFAULT_JOB = "full-auto"
 INCLUDE_TOP = {
     "app",
@@ -32,6 +36,7 @@ INCLUDE_TOP = {
     "assets",
     "training",
     "data",
+    "hf_revision.py",
     "requirements.txt",
     "requirements-lite.txt",
     "requirements-dev.txt",
@@ -123,9 +128,15 @@ def _credentials() -> tuple[Dict[str, str], str]:
     username = os.getenv("KAGGLE_USERNAME", "").strip()
     key = os.getenv("KAGGLE_KEY", "").strip()
     token = os.getenv("KAGGLE_API_TOKEN", "").strip()
-    if username and key:
+    # Prefer the write-scoped API token even when legacy read-only credentials
+    # are also present in the runner environment.
+    if token:
+        env["KAGGLE_API_TOKEN"] = token
+        env.pop("KAGGLE_KEY", None)
+    elif username and key:
         if key.startswith("KGAT_"):
             env["KAGGLE_API_TOKEN"] = key
+            env.pop("KAGGLE_KEY", None)
         else:
             config_dir = Path(os.getenv("KAGGLE_CONFIG_DIR", str(Path.home() / ".kaggle")))
             config_dir.mkdir(parents=True, exist_ok=True)
@@ -135,8 +146,6 @@ def _credentials() -> tuple[Dict[str, str], str]:
             )
             config_file.chmod(0o600)
             env["KAGGLE_CONFIG_DIR"] = str(config_dir)
-    elif token:
-        env["KAGGLE_API_TOKEN"] = token
     else:
         raise SystemExit(
             "Missing Kaggle credentials: set KAGGLE_USERNAME + KAGGLE_KEY "
@@ -252,6 +261,151 @@ def _ensure_code_dataset(env: Dict[str, str], folder: Path) -> None:
     time.sleep(30)  # let the new dataset version propagate to kernel mounts
 
 
+def _validate_reference_fingerprint(run_type: str, fingerprint: str) -> str:
+    value = str(fingerprint or "").strip().lower()
+    if run_type == "publication":
+        if len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value):
+            raise ValueError("a 64-character SHA-256 human-approved reference fingerprint is required")
+    elif value and (len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value)):
+        raise ValueError("reference fingerprint must be a 64-character SHA-256 value")
+    return value
+
+
+def _rebase_reference_manifest(manifest: dict, reference_root: Path) -> dict:
+    """Resolve portable manifest paths under the mounted private reference dataset."""
+    root = reference_root.resolve(strict=True)
+
+    def resolve(raw: object) -> str:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("approved reference manifest contains an empty image path")
+        value = raw.strip().replace("\\\\", "/")
+        posix = PurePosixPath(value)
+        windows = PureWindowsPath(value)
+        if (
+            "\\x00" in value
+            or windows.drive
+            or posix.is_absolute()
+            or any(part in {"", ".", ".."} for part in posix.parts)
+        ):
+            raise ValueError("approved reference manifest contains an unsafe relative path")
+        candidate = (root / Path(*posix.parts)).resolve(strict=True)
+        candidate.relative_to(root)
+        if not candidate.is_file():
+            raise ValueError("approved reference asset is not a file")
+        return str(candidate)
+
+    sheet = manifest.get("sheet") or {}
+    if sheet.get("path"):
+        sheet["path"] = resolve(sheet["path"])
+    for character in manifest.get("characters") or []:
+        for view in ("close", "medium", "full"):
+            for entry in (character.get("images") or {}).get(view) or []:
+                if not isinstance(entry, dict):
+                    raise ValueError("approved reference manifest contains a malformed image entry")
+                entry["path"] = resolve(entry.get("path"))
+    return manifest
+
+
+def _prepare_approved_reference_dataset(
+    env: Dict[str, str],
+    workdir: Path,
+    username: str,
+    repo_id: str,
+    fingerprint: str,
+) -> tuple[str, str]:
+    """Download one private HF approval, verify its hashes, then mount it as a private Kaggle dataset."""
+    fingerprint = _validate_reference_fingerprint("publication", fingerprint)
+    token = os.getenv("HF_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("HF_TOKEN is required to retrieve the human-approved reference pack")
+    try:
+        from huggingface_hub import HfApi, snapshot_download
+    except ImportError as exc:
+        raise RuntimeError("huggingface_hub is required to retrieve approved references") from exc
+
+    api = HfApi(token=token)
+    if not repo_id or repo_id == "auto":
+        identity = api.whoami().get("name", "")
+        if not identity:
+            raise RuntimeError("could not resolve the Hugging Face account for approved references")
+        repo_id = f"{identity}/taleforge-references"
+    info = api.repo_info(repo_id=repo_id, repo_type="dataset")
+    if getattr(info, "private", None) is not True:
+        raise RuntimeError("approved reference repository must be private")
+    reference_revision = resolve_hf_revision(
+        "HF_REFERENCES_DATASET_REVISION",
+        repo_id=repo_id,
+        repo_type="dataset",
+        api=api,
+        default=str(getattr(info, "sha", "main") or "main"),
+    )
+
+    snapshot = workdir / "approved-reference-snapshot"
+    shutil.rmtree(snapshot, ignore_errors=True)
+    snapshot_download(
+        repo_id=repo_id,
+        repo_type="dataset",
+        token=token,
+        revision=reference_revision,
+        local_dir=str(snapshot),
+        allow_patterns=[f"approved/{fingerprint}/**"],
+    )
+    approved_root = snapshot / "approved" / fingerprint
+    reference_root = approved_root / "reference_pack"
+    manifest_path = reference_root / "reference_manifest.json"
+    if not manifest_path.is_file():
+        raise RuntimeError("the selected human-approved reference fingerprint was not found in the private HF dataset")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise RuntimeError("approved reference manifest must be a JSON object")
+    manifest = _rebase_reference_manifest(manifest, reference_root)
+
+    # Verify both the exact selected digest and every individual asset again
+    # after downloading from the private repository.
+    from app.services.publication_gate_service import PublicationGateService
+    current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+    if current_fingerprint != fingerprint:
+        raise RuntimeError("downloaded reference pack does not match the requested human-approved fingerprint")
+    approval = manifest.get("approval") or {}
+    if approval.get("pack_fingerprint") != fingerprint:
+        raise RuntimeError("reference manifest approval fingerprint does not match the requested pack")
+    gate = PublicationGateService.reference_approval(manifest)
+    if gate.get("passed") is not True:
+        raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
+
+    dataset_slug = f"taleforge-approved-ref-{fingerprint[:12]}"
+    dataset_id = f"{username}/{dataset_slug}"
+    dataset_folder = workdir / "approved-reference-dataset"
+    shutil.rmtree(dataset_folder, ignore_errors=True)
+    dataset_folder.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(reference_root, dataset_folder / "reference_pack")
+    for filename in ("scene_probe_report.json",):
+        source = approved_root / filename
+        if source.is_file():
+            shutil.copy2(source, dataset_folder / filename)
+    source_art = approved_root / "scene_art"
+    if source_art.is_dir():
+        shutil.copytree(source_art, dataset_folder / "scene_art")
+    (dataset_folder / "REFERENCE_FINGERPRINT").write_text(fingerprint + "\\n", encoding="utf-8")
+    (dataset_folder / "CODE_VERSION").write_text(
+        f"reference-pack:{fingerprint}\\n",
+        encoding="utf-8",
+    )
+    (dataset_folder / "dataset-metadata.json").write_text(
+        json.dumps({
+            "title": f"TaleForge approved references {fingerprint[:12]}",
+            "id": dataset_id,
+            "licenses": [{"name": "other"}],
+            "is_private": True,
+        }, indent=2),
+        encoding="utf-8",
+    )
+    if not _write_dataset(env, dataset_folder):
+        raise RuntimeError("could not create or version the private Kaggle reference dataset")
+    _wait_for_dataset(env, dataset_id)
+    return dataset_id, dataset_slug
+
+
 def _prepare_kernel(
     workdir: Path,
     job_dir: Path,
@@ -263,6 +417,8 @@ def _prepare_kernel(
     story_only: bool = False,
     scene_probe: bool = False,
     exclude_niches: list[str] | None = None,
+    approved_reference_fingerprint: str = "",
+    approved_reference_dataset: str = "",
 ) -> tuple[Path, str]:
     metadata = json.loads((job_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
     metadata["id"] = str(metadata["id"]).replace("__KAGGLE_USERNAME__", username)
@@ -290,6 +446,8 @@ def _prepare_kernel(
         "hf_lora_repo": os.getenv("HF_LORA_REPO", "").strip(),
         "hf_writer_lora_repo": os.getenv("HF_WRITER_LORA_REPO", "").strip(),
         "target_characters": os.getenv("TALEFORGE_TARGET_CHARACTERS", "").strip(),
+        "approved_reference_fingerprint": approved_reference_fingerprint,
+        "approved_reference_dataset": approved_reference_dataset,
     }
     source = (job_dir / "main.py").read_text(encoding="utf-8")
     source = source.replace(
@@ -321,6 +479,67 @@ def _wait_for_kernel(env: Dict[str, str], kernel_id: str, timeout: int, poll: in
     raise TimeoutError(f"Kaggle kernel {kernel_id} exceeded {timeout} seconds")
 
 
+def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
+    """Extract a ZIP only after validating every path and member type."""
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve(strict=True)
+    with zipfile.ZipFile(archive_path) as archive:
+        members = archive.infolist()
+        if len(members) > 10000:
+            raise ValueError("archive contains too many members")
+        total_size = sum(member.file_size for member in members)
+        if total_size > 8 * 1024 * 1024 * 1024:
+            raise ValueError("archive exceeds the 8 GiB extraction limit")
+
+        planned: list[tuple[zipfile.ZipInfo, Path, bool]] = []
+        seen: set[str] = set()
+        for member in members:
+            name = member.filename
+            if not name or "\\x00" in name or "\\\\" in name:
+                raise ValueError("archive contains an invalid member path")
+            normalized = name[:-1] if member.is_dir() and name.endswith("/") else name
+            posix = PurePosixPath(normalized)
+            windows = PureWindowsPath(normalized)
+            parts = normalized.split("/")
+            if (
+                posix.is_absolute()
+                or windows.is_absolute()
+                or windows.drive
+                or any(part in {"", ".", ".."} for part in parts)
+                or normalized.startswith("/")
+            ):
+                raise ValueError("archive contains an unsafe member path")
+            mode = (member.external_attr >> 16) & 0xFFFF
+            file_type = stat.S_IFMT(mode)
+            if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError("archive contains a link or special file")
+            target = root.joinpath(*parts)
+            resolved_parent = target.parent.resolve()
+            try:
+                resolved_parent.relative_to(root)
+            except ValueError as exc:
+                raise ValueError("archive member escapes extraction root") from exc
+            try:
+                resolved_target = target.resolve(strict=False)
+                resolved_target.relative_to(root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ValueError("archive member escapes extraction root") from exc
+            key = str(resolved_target)
+            if key in seen:
+                raise ValueError("archive contains duplicate member paths")
+            seen.add(key)
+            planned.append((member, resolved_target, member.is_dir() or stat.S_ISDIR(mode)))
+
+        # Preflight the entire archive before writing any member.
+        for member, target, is_dir in planned:
+            if is_dir:
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member, "r") as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output)
+
+
 def _download_output(env: Dict[str, str], kernel_id: str, target: Path) -> None:
     target.mkdir(parents=True, exist_ok=True)
     _run(
@@ -334,30 +553,52 @@ def _download_output(env: Dict[str, str], kernel_id: str, target: Path) -> None:
     shutil.rmtree(target / "repo", ignore_errors=True)
     archive = target / "taleforge-full-auto-output.zip"
     if archive.exists():
-        with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(target)
+        _safe_extract_zip(archive, target)
         archive.unlink()
 
 
+def _load_json_report(path: Path, label: str) -> dict:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"{label} is missing or unreadable") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"{label} must contain a JSON object")
+    return payload
+
+
+def _require_publication_ready(folder: Path) -> dict:
+    """Require both the book release gate and the kernel job record to pass."""
+    release = folder / "output" / "full-auto" / "release_report.json"
+    job = folder / "job_report.json"
+    if not release.is_file() or not job.is_file():
+        raise RuntimeError("publication evidence is incomplete: release_report.json and job_report.json are required")
+    release_payload = _load_json_report(release, "release_report.json")
+    job_payload = _load_json_report(job, "job_report.json")
+    if release_payload.get("status") != "PASS" or release_payload.get("publication_ready") is not True:
+        raise RuntimeError("publication release gate did not pass")
+    if (
+        job_payload.get("status") != "complete"
+        or job_payload.get("run_type") != "publication"
+        or job_payload.get("publication_ready") is not True
+    ):
+        raise RuntimeError("Kaggle job did not confirm a successful publication run")
+    return release_payload
+
+
 def _publication_ready(folder: Path) -> bool:
-    """Return True only when a downloaded report explicitly passed the gate."""
-    reports = list(folder.rglob("release_report.json"))
-    job_report = folder / "job_report.json"
-    if job_report.exists():
-        reports.append(job_report)
-    for report in reports:
-        try:
-            payload = json.loads(report.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if payload.get("publication_ready") is True:
-            return True
-    return False
+    try:
+        _require_publication_ready(folder)
+        return True
+    except RuntimeError:
+        return False
 
 
 def _upload_hf(folder: Path, repo_id: str) -> Optional[str]:
-    if not _publication_ready(folder):
-        print("HF mirror skipped: publication gate did not pass", flush=True)
+    try:
+        _require_publication_ready(folder)
+    except RuntimeError as exc:
+        print(f"HF mirror skipped: {exc}", flush=True)
         return None
     token = os.getenv("HF_TOKEN", "").strip()
     if not token:
@@ -376,6 +617,9 @@ def _upload_hf(folder: Path, repo_id: str) -> Optional[str]:
             raise RuntimeError("could not determine Hugging Face user")
         repo_id = f"{user}/taleforge-outputs"
     api.create_repo(repo_id=repo_id, repo_type="dataset", private=True, exist_ok=True)
+    info = api.repo_info(repo_id=repo_id, repo_type="dataset")
+    if getattr(info, "private", None) is not True:
+        raise RuntimeError("Hugging Face output repository is not private")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     api.upload_folder(
         folder_path=str(folder),
@@ -385,6 +629,39 @@ def _upload_hf(folder: Path, repo_id: str) -> Optional[str]:
     )
     return f"https://huggingface.co/datasets/{repo_id}/tree/main/runs/{stamp}"
 
+
+
+
+def _upload_private_diagnostics(folder: Path, repo_id: str, category: str = "diagnostics") -> Optional[str]:
+    """Store probes and failed outputs only in a verified private HF dataset."""
+    token = os.getenv("HF_TOKEN", "").strip()
+    if not token:
+        print("HF diagnostics skipped: HF_TOKEN is not set", flush=True)
+        return None
+    try:
+        from huggingface_hub import HfApi
+    except Exception as exc:  # noqa: BLE001
+        print(f"HF diagnostics skipped: huggingface_hub unavailable ({type(exc).__name__})", flush=True)
+        return None
+    api = HfApi(token=token)
+    if not repo_id or repo_id == "auto":
+        user = api.whoami().get("name", "")
+        if not user:
+            raise RuntimeError("could not determine Hugging Face user for private diagnostics")
+        repo_id = f"{user}/taleforge-references"
+    api.create_repo(repo_id=repo_id, repo_type="dataset", private=True, exist_ok=True)
+    info = api.repo_info(repo_id=repo_id, repo_type="dataset")
+    if getattr(info, "private", None) is not True:
+        raise RuntimeError("Hugging Face diagnostics repository is not private")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    api.upload_folder(
+        folder_path=str(folder),
+        repo_id=repo_id,
+        repo_type="dataset",
+        path_in_repo=f"{category}/{stamp}",
+        commit_message=f"TaleForge private {category} evidence",
+    )
+    return f"https://huggingface.co/datasets/{repo_id}/tree/main/{category}/{stamp}"
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a TaleForge job on Kaggle")
@@ -412,10 +689,16 @@ def main() -> int:
     parser.add_argument("--skip-dataset-upload", action="store_true", help="reuse an existing code dataset")
     parser.add_argument("--workdir", default="", help="keep generated staging files here")
     parser.add_argument("--download-dir", default="kaggle_output")
-    parser.add_argument("--hf-repo", default="", help="optional Hugging Face dataset repo id, or auto")
+    parser.add_argument("--hf-repo", default="", help="Hugging Face publication dataset repo id, or auto")
+    parser.add_argument("--hf-diagnostics-repo", default=os.getenv("HF_REFERENCES_REPO", "auto"))
+    parser.add_argument("--reference-fingerprint", default=os.getenv("TALEFORGE_REFERENCE_FINGERPRINT", ""))
+    parser.add_argument("--reference-repo", default=os.getenv("HF_REFERENCES_REPO", ""))
     parser.add_argument("--timeout", type=int, default=21600)
     parser.add_argument("--poll", type=int, default=30)
     args = parser.parse_args()
+
+    if args.no_wait and args.job == "full-auto" and not args.fetch_only:
+        raise SystemExit("--no-wait is not allowed for the full-auto book pipeline")
 
     if args.fetch_only:
         if not args.kernel_id:
@@ -424,10 +707,20 @@ def main() -> int:
         download = Path(args.download_dir)
         _download_output(env, args.kernel_id, download)
         print(f"downloaded: {download}", flush=True)
-        if args.hf_repo:
-            url = _upload_hf(download, args.hf_repo)
-            if url:
-                print(f"huggingface: {url}", flush=True)
+        job_path = download / "job_report.json"
+        if job_path.exists():
+            job_payload = _load_json_report(job_path, "job_report.json")
+            run_type = str(job_payload.get("run_type") or "")
+            if run_type == "publication":
+                _require_publication_ready(download)
+                if args.hf_repo:
+                    url = _upload_hf(download, args.hf_repo)
+                    if url:
+                        print(f"huggingface: {url}", flush=True)
+            else:
+                url = _upload_private_diagnostics(download, args.hf_diagnostics_repo, "probes" if run_type == "scene_probe" else "diagnostics")
+                if url:
+                    print(f"private evidence: {url}", flush=True)
         return 0
 
     job_dir = ROOT / "kaggle" / "jobs" / args.job
@@ -456,10 +749,35 @@ def main() -> int:
         for item in value.split(",")
         if item.strip()
     ]
+    demo_mode = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in {"1", "true", "yes"}
+    requested_run_type = (
+        "scene_probe" if args.scene_probe
+        else "story_only" if args.story_only
+        else "demo" if demo_mode
+        else "publication" if args.job == "full-auto"
+        else args.job
+    )
+    reference_fingerprint = _validate_reference_fingerprint(
+        requested_run_type, args.reference_fingerprint
+    )
+    approved_reference_dataset = ""
+    if requested_run_type == "publication" and not args.dry_run:
+        approved_reference_dataset, reference_slug = _prepare_approved_reference_dataset(
+            env,
+            workdir,
+            username,
+            args.reference_repo.strip() or args.hf_diagnostics_repo.strip(),
+            reference_fingerprint,
+        )
+        if approved_reference_dataset not in args.extra_dataset:
+            args.extra_dataset.append(approved_reference_dataset)
+
     stage, kernel_id = _prepare_kernel(
         workdir, job_dir, username, code_dataset, args.secrets_dataset.strip(), args.gpu,
         extra_datasets=args.extra_dataset, story_only=args.story_only,
         scene_probe=args.scene_probe, exclude_niches=exclude_niches,
+        approved_reference_fingerprint=reference_fingerprint,
+        approved_reference_dataset=approved_reference_dataset,
     )
     if args.kernel_id:
         metadata = json.loads((stage / "kernel-metadata.json").read_text(encoding="utf-8"))
@@ -476,25 +794,59 @@ def main() -> int:
 
     _run([_kaggle_bin(), "kernels", "push", "-p", str(stage)], env)
     if args.no_wait:
+        # Kept for non-publication training jobs only. The production workflow
+        # must wait for the completed job and inspect its evidence.
+        if args.job == "full-auto":
+            raise RuntimeError("--no-wait is not allowed for the full-auto book pipeline")
         return 0
 
     download = Path(args.download_dir)
+    run_type = (
+        "scene_probe" if args.scene_probe
+        else "story_only" if args.story_only
+        else "demo" if os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in {"1", "true", "yes"}
+        else "publication" if args.job == "full-auto"
+        else args.job
+    )
     try:
         _wait_for_kernel(env, kernel_id, args.timeout, args.poll)
     except RuntimeError:
         try:
             _download_output(env, kernel_id, download)
             print(f"failed output downloaded: {download}", flush=True)
+            _upload_private_diagnostics(download, args.hf_diagnostics_repo, "diagnostics")
         except Exception as exc:  # noqa: BLE001 - keep the original kernel failure
             print(f"failed output download warning: {type(exc).__name__}: {exc}", flush=True)
         raise
     _download_output(env, kernel_id, download)
     print(f"downloaded: {download}", flush=True)
 
-    if args.hf_repo:
-        url = _upload_hf(download, args.hf_repo)
+    job_path = download / "job_report.json"
+    if not job_path.is_file():
+        _upload_private_diagnostics(download, args.hf_diagnostics_repo, "diagnostics")
+        raise RuntimeError("Kaggle kernel completed without job_report.json")
+    job_payload = _load_json_report(job_path, "job_report.json")
+    if job_payload.get("run_type") != run_type or job_payload.get("status") != "complete":
+        _upload_private_diagnostics(download, args.hf_diagnostics_repo, "diagnostics")
+        raise RuntimeError("Kaggle job did not complete successfully for the requested run type")
+
+    if run_type == "publication":
+        try:
+            _require_publication_ready(download)
+        except RuntimeError:
+            _upload_private_diagnostics(download, args.hf_diagnostics_repo, "diagnostics")
+            raise
+        url = _upload_hf(download, args.hf_repo or "auto")
         if url:
             print(f"huggingface: {url}", flush=True)
+    else:
+        if job_payload.get("publication_ready") is not False:
+            _upload_private_diagnostics(download, args.hf_diagnostics_repo, "diagnostics")
+            raise RuntimeError("demo, probe and story-only runs must remain non-publishable")
+        category = "probes" if run_type == "scene_probe" else "diagnostics"
+        url = _upload_private_diagnostics(download, args.hf_diagnostics_repo, category)
+        if url:
+            print(f"private evidence: {url}", flush=True)
     return 0
 
 

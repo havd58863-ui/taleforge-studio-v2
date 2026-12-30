@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 import os
-import urllib.error
-import urllib.request
+from urllib.parse import urlsplit
+
+import requests
 from typing import Any, Callable, Dict, Iterable, List, Tuple
 
 LOGGER = logging.getLogger(__name__)
@@ -34,15 +35,31 @@ class PrefectOrchestrationService:
         # server, so that mode remains available.
         api_url = os.getenv("PREFECT_API_URL", "").strip().rstrip("/")
         if api_url:
-            request = urllib.request.Request(
-                f"{api_url}/health", headers={"User-Agent": "TaleForge-Prefect-Preflight"}
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=1.5) as response:
-                    return 200 <= response.status < 300
-            except (OSError, urllib.error.URLError, TimeoutError):
-                return False
+            return PrefectOrchestrationService._prefect_api_reachable(api_url)
         return True
+
+    @staticmethod
+    def _prefect_api_reachable(api_url: str) -> bool:
+        """Probe only an explicit HTTP(S) API URL and never follow redirects."""
+        api_url = api_url.strip().rstrip("/")
+        parsed = urlsplit(api_url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            return False
+        try:
+            response = requests.get(
+                f"{api_url}/health",
+                headers={"User-Agent": "TaleForge-Prefect-Preflight"},
+                timeout=1.5,
+                allow_redirects=False,
+            )
+            return 200 <= response.status_code < 300
+        except requests.RequestException:
+            return False
 
     @classmethod
     def _enabled(cls) -> bool:

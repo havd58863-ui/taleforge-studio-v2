@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from hf_revision import resolve_hf_revision
+
 DEFAULT_PATH = Path(os.getenv("TALEFORGE_LESSONS_PATH", "production_lessons.json"))
 MAX_ENTRIES = 50
 
@@ -109,11 +111,17 @@ class ProductionLessonsService:
             try:
                 from huggingface_hub import hf_hub_download
 
+                revision = resolve_hf_revision(
+                    "HF_PRODUCTION_LESSONS_REVISION",
+                    repo_id=self.repo_id,
+                    repo_type="dataset",
+                )
                 downloaded = hf_hub_download(
                     repo_id=self.repo_id,
                     filename=self.filename,
                     repo_type="dataset",
                     token=os.getenv("HF_TOKEN"),
+                    revision=revision,
                 )
                 payload = json.loads(Path(downloaded).read_text(encoding="utf-8"))
                 if isinstance(payload, dict):
@@ -261,7 +269,10 @@ class ProductionLessonsService:
         if summary["recent_gaps"]:
             lines.append("Market gaps already used recently: " + "; ".join(summary["recent_gaps"]))
         if summary["recent_narrative_forms"]:
-            lines.append("Recent narrative forms (vary the next story when its premise allows): " + ", ".join(summary["recent_narrative_forms"]))
+            lines.append(
+                "Recent narrative forms (vary the next story when its premise allows): "
+                + ", ".join(summary["recent_narrative_forms"])
+            )
         if summary["successful_openings"]:
             lines.append(
                 "Successful opening patterns from previous books: "

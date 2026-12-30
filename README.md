@@ -3,7 +3,7 @@
 A private commercial publishing platform for original children's stories, storybook illustration
 systems, coloring books, and market-ready print products.
 
-> **Status:** nine production phases are implemented and gated. `python run_server.py`
+> **Status:** ten production-hardening phases are documented. The CI/security verification gate is being re-run on an isolated branch; `main` remains unchanged. `python run_server.py`
 > → http://127.0.0.1:5000. The mobile-first studio is at `/dashboard` (PIN-protected
 > when `TALEFORGE_ACCESS_PIN` is set). Verified with Flask 3.1 on Python 3.11+ (tested
 > on 3.11 and 3.13). The full release gate is in `.github/workflows/ci.yml`.
@@ -18,7 +18,7 @@ systems, coloring books, and market-ready print products.
 | Market research | Saturation + demand + near-duplicate titles from your own Kaggle export, with an explicit `confidence` flag |
 | Series decision | Seven-dimension property score → `single_book` / `sequel_optional` / `trilogy` / `open_series` |
 | Story Director | A hard `StoryBrief`: page count, word budget, 9-beat arc, refrain ×3, style bible, constraints |
-| Real writer | Any OpenAI-compatible model or local Ollama writes inside the brief; deterministic offline scaffold when unset |
+| Real writer | Development accepts OpenAI-compatible endpoints or local Ollama; strict production requires the pinned Ollama Gemma 4 31B writer and refuses hosted/offline fallback |
 | Editorial gate | Word budget, reading level (Flesch-Kincaid), refrain discipline, safety, beat coverage — pass/fail |
 | Scene prompts | Per-engine recipes (SDXL/Flux/Midjourney/DALL·E) with character tokens, CLIP limit, negatives |
 | Print prep | Upscale (Real-ESRGAN or Lanczos), fit to bleed page, CMYK, gate |
@@ -49,7 +49,7 @@ systems, coloring books, and market-ready print products.
 | Ops | Docker + compose (Postgres/Redis/MinIO), healthcheck, gunicorn, smoke test, pytest, GitHub Actions release gate; Colab restart keeps the venv on `/content` and durable data on Drive |
 
 *Per-stage open-source tool matrix, licences and install commands: **[docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)**.*
-*Phases 1–9 and their acceptance criteria: **[docs/PRODUCTION_ROADMAP_STATE.md](docs/PRODUCTION_ROADMAP_STATE.md)**; wider plan: **[docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)**.*
+*Phases 1–10 and their acceptance criteria: **[docs/PRODUCTION_ROADMAP_STATE.md](docs/PRODUCTION_ROADMAP_STATE.md)**; wider plan: **[docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)**.*
 *Workflow orchestration: Prefect tracks Full Auto stages, while JobManager preserves one GPU worker. n8n remains optional for external integrations: **[docs/N8N.md](docs/N8N.md)**.*
 
 ### The production chain (one command)
@@ -268,7 +268,7 @@ taleforge-studio/
 ├── secure_data/               # private LoRAs, references, datasets, generated (git-ignored)
 ├── vector_store/              # FAISS index + metadata (git-ignored)
 ├── scripts/                   # ideate, write, generate, produce_full_book, preflight, tailscale UI
-├── tests/                     # 10 pytest modules, Phase 1 → Phase 9
+├── tests/                     # 10 pytest modules, Phase 1 → Phase 10
 ├── docs/                      # roadmap, master plan, toolchain, quality, upload guide
 ├── .github/workflows/ci.yml   # ruff + pytest + release pack + completeness + smoke
 ├── run_server.py  wsgi.py  api_app.py  database.py
@@ -569,9 +569,43 @@ qpdf, an ICC profile and optional EPUBCheck before installing `requirements-dev.
 * `LICENSE` = proprietary / all rights reserved; `SECURITY.md` = reporting + baseline
 * Push instructions: `docs/UPLOAD_GUIDE.md`
 
+## Private production acceptance (Kaggle + Hugging Face)
+
+A green CI run verifies the code and a demo package; it does not certify a commercial book. The first live GPU acceptance is deliberately split into a probe, a human approval, and a full production run.
+
+### GitHub Actions secrets
+
+Add these under **Settings → Secrets and variables → Actions**. Never put values in this repository, issues, workflow inputs, or chat.
+
+| Secret | Purpose |
+|---|---|
+| `KAGGLE_API_TOKEN` | Kaggle API token with permission to push kernels and create/update datasets. The runner prefers this over the legacy `KAGGLE_KEY`. |
+| `KAGGLE_USERNAME` | Recommended explicit Kaggle account name used to name private datasets. |
+| `HF_TOKEN` | Hugging Face token with write permission for private datasets. |
+| `TALEFORGE_OLLAMA_SHELF_DATASET` | Kaggle dataset ID containing the pinned Gemma/Ollama model shelf used by the GPU kernel. |
+
+Optional: `HF_REFERENCES_REPO` selects the private dataset for pending and approved reference packs; without it, the workflow uses `<HF username>/taleforge-references`. `HF_REPO_ID` selects the private dataset for successful production output; without it, the runner uses its TaleForge output dataset default.
+
+Do not substitute a read-only legacy Kaggle key for `KAGGLE_API_TOKEN`: the acceptance run must publish a private approved-reference dataset before starting the production kernel.
+
+### Required order
+
+1. Run **Kaggle Full Auto** with `scene_probe=true`, `demo=false`. This generates the character-reference views and three probe scenes, but marks the pack as pending human review. The reports and images are uploaded only to the private Hugging Face dataset.
+2. Open the private probe path printed in the workflow log. Inspect every character view (identity, clothing, proportions and style) and all three scene images (story action, framing, recurring props and style).
+3. Run **Approve TaleForge Reference Pack** with that exact `probes/<timestamp>` source path and confirm both human-review checkboxes. The workflow binds your GitHub actor, timestamp and the exact SHA-256 digests of the reference and scene images. It prints the resulting 64-character reference fingerprint.
+4. Run **Kaggle Full Auto** with `demo=false`, `scene_probe=false` and that exact `reference_fingerprint`. The runner downloads the private approved pack, checks the fingerprint again, creates a private Kaggle reference dataset, and the kernel revalidates the references and scene-probe report before using the GPU.
+5. A production run is successful only when both `release_report.json` and `job_report.json` confirm `status=PASS`, `status=complete`, and `publication_ready=true`. Failed and probe outputs remain in private Hugging Face storage. Public GitHub Actions artifacts contain only a redacted run-status summary.
+
+A machine pass is not a publishing-house quality certification. Review the manuscript, the full set of generated pages, the cover, print proofs and digital edition before approving commercial release.
+
+### Private Colab Studio
+
+The Colab bootstrap stores the Flask signing key and TaleForge database/vector paths under the persistent Drive workspace. Set `TALEFORGE_ACCESS_PIN` privately in the Colab runtime before launching production; it must contain at least eight characters. Do not add it to GitHub Secrets or commit a local `.env`. Production starts with Gunicorn (one worker, eight threads) so the in-process sequential GPU job manager is not split across worker processes.
+
 ## Roadmap
 
-Phases 1–9 are `DONE` and committed independently; the authoritative state and acceptance
+Phases 1–5 and 7–10 had been closed; Phase 6 is reopened for full CI/security
+revalidation after a verification regression. The authoritative state and acceptance
 evidence live in `docs/PRODUCTION_ROADMAP_STATE.md`. Future work:
 
 * Auth + multi-tenant projects
