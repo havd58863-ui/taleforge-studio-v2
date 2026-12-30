@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from io import BytesIO
 import json
 import math
 import shutil
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.services.llm_client import LLMClient, LLMError, extract_json
+from PIL import Image, ImageOps
 
 REVIEW_SCHEMA = {
     "passed": "true only if the image is publication quality",
@@ -82,6 +84,53 @@ class VisualReviewService:
             return None
         return ratio if math.isfinite(ratio) and 0.0 <= ratio <= 1.0 else None
 
+    @staticmethod
+    def _reference_path(value: Any, art_root: Optional[Path] = None) -> Optional[Path]:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        candidate = Path(raw).expanduser()
+        choices = [candidate] if candidate.is_absolute() else [
+            Path.cwd() / candidate,
+            *(([art_root.parent / candidate, art_root / candidate]) if art_root else []),
+        ]
+        for choice in choices:
+            try:
+                resolved = choice.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if resolved.is_file():
+                return resolved
+        return None
+
+    @staticmethod
+    def _comparison_image(reference_bytes: bytes, generated_bytes: bytes) -> bytes:
+        """Build a deterministic side-by-side image for direct identity comparison."""
+        with Image.open(BytesIO(reference_bytes)) as source:
+            reference = source.convert("RGB")
+        with Image.open(BytesIO(generated_bytes)) as source:
+            generated = source.convert("RGB")
+
+        panel_height = 1024
+        aspect = generated.width / max(1, generated.height)
+        panel_width = max(768, min(1536, int(round(panel_height * aspect))))
+        panel_size = (panel_width, panel_height)
+        gap = 32
+        canvas = Image.new(
+            "RGB",
+            (panel_width * 2 + gap, panel_height),
+            (242, 240, 234),
+        )
+        for source, x in ((reference, 0), (generated, panel_width + gap)):
+            fitted = ImageOps.contain(source, panel_size, Image.Resampling.LANCZOS)
+            left = x + (panel_width - fitted.width) // 2
+            top = (panel_height - fitted.height) // 2
+            canvas.paste(fitted, (left, top))
+
+        output = BytesIO()
+        canvas.save(output, format="PNG", optimize=True)
+        return output.getvalue()
+
     def review_page(
         self,
         image_path: str | Path,
@@ -114,7 +163,13 @@ class VisualReviewService:
             f"(exactly {len(expected_characters)} characters)\n"
             f"PLANNED SHOT: {json.dumps(page.get('shot_spec') or {}, ensure_ascii=False)[:1400]}\n"
             f"BINDING GUTTER: {page.get('gutter_side') or 'not applicable'}\n"
+            f"APPROVED REFERENCE: {page.get('reference_image_path') or 'not supplied'}\n"
             f"ART DIRECTION: {json.dumps(prompt, ensure_ascii=False)[:1800]}\n"
+            "IMAGE INPUT LAYOUT: LEFT PANEL is the approved character reference; "
+            "RIGHT PANEL is the generated story page. Compare the visible face, hair, "
+            "age, body proportions, signature features, clothing, props, palette and "
+            "illustration style directly between the two panels. Do not infer identity "
+            "from text alone.\n"
             f"REQUIRED JSON SCHEMA: {json.dumps(REVIEW_SCHEMA, ensure_ascii=False)}\n"
             "Mark passed=false for identity drift, extra fingers, broken anatomy, "
             "wrong clothing, a missing story action, or a cluttered text quadrant. "
@@ -126,9 +181,17 @@ class VisualReviewService:
             "duplicated or extra story characters. Every required boolean in the schema must "
             "be present and true for the page to pass. Use at most 1120 output tokens."
         )
-        resolved_image = Path(image_path).resolve()
+        resolved_image = Path(image_path).resolve(strict=True)
         image_bytes = resolved_image.read_bytes()
-        image_b64 = base64.b64encode(image_bytes).decode("ascii")
+        reference_path = self._reference_path(page.get("reference_image_path"))
+        comparison_bytes = image_bytes
+        reference_bytes = b""
+        if reference_path is not None:
+            if reference_path == resolved_image:
+                raise ValueError("approved reference and generated page must be different files")
+            reference_bytes = reference_path.read_bytes()
+            comparison_bytes = self._comparison_image(reference_bytes, image_bytes)
+        image_b64 = base64.b64encode(comparison_bytes).decode("ascii")
         result = self.llm.complete_vision(
             system,
             user,
@@ -215,6 +278,11 @@ class VisualReviewService:
         payload["page"] = int(page.get("page", 0) or 0)
         payload["image"] = str(resolved_image)
         payload["image_sha256"] = hashlib.sha256(image_bytes).hexdigest()
+        payload["reference_image"] = str(reference_path) if reference_path else None
+        payload["reference_image_sha256"] = (
+            hashlib.sha256(reference_bytes).hexdigest() if reference_bytes else None
+        )
+        payload["review_comparison_sha256"] = hashlib.sha256(comparison_bytes).hexdigest()
         payload["model"] = result.model
         payload["latency_ms"] = result.latency_ms
         payload["token_budget"] = self.max_visual_tokens
@@ -416,6 +484,14 @@ class VisualReviewService:
                 "gutter_side": primary_item.get("gutter_side"),
             }
             prompt = primary_item.get("spec") or primary_page.get("art_direction")
+            reference_value = (
+                primary_item.get("reference_image_path")
+                or (prompt or {}).get("reference_image_path")
+                or primary_page.get("reference_image_path")
+            )
+            reference_path = self._reference_path(reference_value, art_root)
+            if reference_path is not None:
+                review_context["reference_image_path"] = str(reference_path)
             image = primary["image"]
             raw_attempts = list(primary_item.get("attempts") or [])
             candidate_entries = []
@@ -447,7 +523,24 @@ class VisualReviewService:
             candidate_reviews = []
             group_review = None
             selected_candidate = None
-            for candidate in candidate_entries:
+            if reference_path is None:
+                group_review = {
+                    "page": page_numbers[0],
+                    "image": str(image),
+                    "passed": False,
+                    "skipped": False,
+                    "defects": [
+                        "approved character reference image is missing; "
+                        "identity cannot be visually compared"
+                    ],
+                    "expected_characters": cast,
+                    "expected_character_count": len(cast),
+                    "candidate_reviews": [],
+                    "candidate_count_available": len(candidate_entries),
+                    "candidate_count_reviewed": 0,
+                    "reference_image": None,
+                }
+            for candidate in candidate_entries if reference_path is not None else []:
                 candidate_path = candidate["path"]
                 try:
                     candidate_review = self.review_page(candidate_path, review_context, prompt)
