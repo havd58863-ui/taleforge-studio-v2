@@ -370,6 +370,25 @@ class VisualReviewService:
         return payload
 
     @staticmethod
+    def _safe_art_file(art_root: Path, value: Any) -> Optional[Path]:
+        """Resolve one scene or candidate image without leaving the project art root."""
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        try:
+            root = art_root.resolve(strict=True)
+            candidate = Path(raw)
+            if not candidate.is_absolute():
+                candidate = root / candidate
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(root)
+            if not resolved.is_file():
+                return None
+            return resolved
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    @staticmethod
     def _manifest_images(art_root: Path, scene_manifest: Optional[str | Path]) -> Dict[int, str]:
         """Map story pages to their real art file, including wide-spread reuse."""
         candidates = [Path(scene_manifest)] if scene_manifest else []
@@ -382,19 +401,29 @@ class VisualReviewService:
             except (OSError, ValueError):
                 continue
             items = payload.get("items") or []
-            by_physical = {
-                int(item.get("physical_page") or 0): str(item.get("filename"))
-                for item in items
-                if item.get("filename") and (art_root / str(item["filename"])).exists()
-            }
+            by_physical: Dict[int, str] = {}
+            for item in items:
+                filename = item.get("filename")
+                if not filename:
+                    continue
+                safe_path = VisualReviewService._safe_art_file(art_root, filename)
+                if safe_path is not None:
+                    by_physical[int(item.get("physical_page") or 0)] = (
+                        safe_path.relative_to(art_root.resolve()).as_posix()
+                    )
+
             mapping: Dict[int, str] = {}
             for item in items:
                 page_number = int(item.get("page") or 0)
                 filename = item.get("filename")
                 if not filename:
                     filename = by_physical.get(int(item.get("reuse_page") or 0))
-                if page_number and filename and (art_root / str(filename)).exists():
-                    mapping[page_number] = str(filename)
+                if page_number and filename:
+                    safe_path = VisualReviewService._safe_art_file(art_root, filename)
+                    if safe_path is not None:
+                        mapping[page_number] = safe_path.relative_to(
+                            art_root.resolve()
+                        ).as_posix()
             if mapping:
                 return mapping
         return {}
@@ -544,10 +573,8 @@ class VisualReviewService:
                 candidate_value = attempt_record.get("path")
                 if not candidate_value:
                     continue
-                candidate_path = Path(str(candidate_value))
-                if not candidate_path.is_absolute():
-                    candidate_path = art_root / candidate_path
-                if not candidate_path.is_file():
+                candidate_path = self._safe_art_file(art_root, candidate_value)
+                if candidate_path is None:
                     continue
                 try:
                     score = float(attempt_record.get("score") or 0)
