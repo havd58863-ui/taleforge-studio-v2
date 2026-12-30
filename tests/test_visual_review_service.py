@@ -592,3 +592,43 @@ def test_review_book_resolves_relative_references_inside_approved_root(tmp_path)
     assert result["pages"][0]["reference_image"] == str(
         (reference_root / "characters" / "maya.png").resolve()
     )
+
+
+
+def test_review_book_rejects_manifest_art_paths_that_escape_the_art_root(tmp_path):
+    reference_root = tmp_path / "references"
+    reference_root.mkdir()
+    reference = _image(reference_root / "maya.png")
+    private_image = _image(tmp_path / "private.png")
+
+    for index, filename in enumerate(("../private.png", "escape.png")):
+        art_dir = tmp_path / f"art-{index}"
+        art_dir.mkdir()
+        if filename == "escape.png":
+            (art_dir / filename).symlink_to(private_image)
+        manifest_path = tmp_path / f"scene-prompts-{index}.json"
+        manifest_path.write_text(
+            json.dumps({
+                "items": [{
+                    "page": 1,
+                    "filename": filename,
+                    "characters": ["Maya"],
+                    "reference_image_path": str(reference),
+                    "shot_spec": {"shot_type": "wide"},
+                }]
+            }),
+            encoding="utf-8",
+        )
+        llm = _FakeVisionLLM(_valid_payload(character_count=1))
+        result = VisualReviewService(llm=llm).review_book(
+            {"pages": [{"page": 1, "scene": "Maya crosses the bridge"}]},
+            art_dir,
+            scene_manifest=manifest_path,
+        )
+
+        assert result["passed"] is False
+        assert llm.calls == 0
+        assert any(
+            "missing illustration" in defect
+            for defect in result["failures"][0]["defects"]
+        )
