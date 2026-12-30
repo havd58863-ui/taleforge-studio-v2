@@ -144,7 +144,9 @@ def test_review_book_uses_scene_manifest_cast_as_expected_characters(tmp_path):
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     _image(art_dir / "page_001.png")
-    reference = _image(tmp_path / "approved-reference.png")
+    reference_root = tmp_path / "references"
+    reference_root.mkdir(exist_ok=True)
+    reference = _image(reference_root / "approved-reference.png")
     manifest = {
         "items": [
             {
@@ -176,7 +178,9 @@ def test_spread_visual_review_uses_one_call_and_the_union_of_both_pages_cast(tmp
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     _image(art_dir / "spread_001_002.png")
-    reference = _image(tmp_path / "approved-reference.png")
+    reference_root = tmp_path / "references"
+    reference_root.mkdir(exist_ok=True)
+    reference = _image(reference_root / "approved-reference.png")
     manifest = {
         "items": [
             {
@@ -251,7 +255,9 @@ def test_review_book_checks_candidates_until_first_visual_pass_and_selects_it(tm
     Image.new("RGB", (96, 96), (200, 20, 20)).save(candidate_one)
     Image.new("RGB", (96, 96), (20, 200, 20)).save(candidate_two)
     Image.new("RGB", (96, 96), (10, 10, 10)).save(final_image)
-    reference = _image(tmp_path / "approved-reference.png")
+    reference_root = tmp_path / "references"
+    reference_root.mkdir(exist_ok=True)
+    reference = _image(reference_root / "approved-reference.png")
     manifest = {
         "items": [
             {
@@ -316,7 +322,9 @@ def test_review_book_fails_closed_when_all_numeric_candidates_were_rejected(tmp_
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     _image(art_dir / "page_001.png")
-    reference = _image(tmp_path / "approved-reference.png")
+    reference_root = tmp_path / "references"
+    reference_root.mkdir(exist_ok=True)
+    reference = _image(reference_root / "approved-reference.png")
     manifest = {
         "items": [
             {
