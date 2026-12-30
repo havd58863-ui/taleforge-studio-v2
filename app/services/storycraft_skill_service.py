@@ -353,6 +353,7 @@ class StoryCraftSkillService:
         explicitly_selected = (
             idea.get("narrative_form_explicit") is True
             or requested_source in {"user", "explicit", "manual"}
+            or (requested in FORM_GUIDANCE and not requested_source)
         )
         if requested in FORM_GUIDANCE and explicitly_selected:
             return {
