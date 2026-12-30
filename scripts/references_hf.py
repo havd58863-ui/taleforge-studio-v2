@@ -64,14 +64,18 @@ def _select_pack_files(files: list[str], folder: str, slugs: set[str]) -> list[s
     return selected
 
 
-def _repo_id(api, repo: str) -> str:
-    repo = (repo or "").strip()
-    if repo and repo != "auto":
-        return repo
+def _repo_id(
+    api,
+    repo: str,
+    default_name: str = "taleforge-references",
+) -> str:
+    value = (repo or "").strip()
+    if value and value.lower() != "auto":
+        return value
     user = api.whoami().get("name", "")
     if not user:
         raise SystemExit("could not determine the Hugging Face user")
-    return f"{user}/taleforge-references"
+    return f"{user}/{default_name}"
 
 
 def upload(args: argparse.Namespace) -> int:
@@ -131,12 +135,11 @@ def download_latest(args: argparse.Namespace) -> int:
     if not token:
         raise SystemExit("HF_TOKEN is required")
     api = _api(token)
-    repo = (args.repo or "").strip()
-    if not repo or repo == "auto":
-        user = api.whoami().get("name", "")
-        if not user:
-            raise SystemExit("could not determine the Hugging Face user")
-        repo = os.getenv("HF_REFERENCES_REPO", "").strip() or f"{user}/taleforge-references"
+    repo = _repo_id(
+        api,
+        args.repo or os.getenv("HF_REFERENCES_REPO", ""),
+        default_name="taleforge-references",
+    )
     revision = _resolve_hf_revision(
         "HF_REFERENCES_REVISION", repo_id=repo, repo_type="dataset", api=api
     )
@@ -214,12 +217,11 @@ def download_style(args: argparse.Namespace) -> int:
     if not token:
         raise SystemExit("HF_TOKEN is required")
     api = _api(token)
-    repo = (args.repo or "").strip()
-    if not repo or repo == "auto":
-        user = api.whoami().get("name", "")
-        if not user:
-            raise SystemExit("could not determine the Hugging Face user")
-        repo = os.getenv("HF_REPO_ID", "").strip() or f"{user}/taleforge-outputs"
+    repo = _repo_id(
+        api,
+        args.repo or os.getenv("HF_REPO_ID", ""),
+        default_name="taleforge-outputs",
+    )
     revision = _resolve_hf_revision(
         "HF_OUTPUT_HISTORY_REVISION", repo_id=repo, repo_type="dataset", api=api
     )
