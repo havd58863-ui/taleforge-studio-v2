@@ -433,8 +433,16 @@ class PrepressService:
                 )
                 trim = trim & media
                 page.set_mediabox(media)
-                page.set_bleedbox(media)
-                page.set_cropbox(media)
+                # set_mediabox stores PDF coordinates at fixed precision and
+                # removes every optional page box. Reload to read the exact
+                # persisted bounds before defining boxes that must fit inside.
+                page = document.reload_page(page)
+                actual_media = page.mediabox
+                bleed = page.cropbox
+                if not actual_media.contains(bleed):
+                    raise PrepressError("persisted CropBox is outside MediaBox")
+                page.set_bleedbox(bleed)
+                page.set_cropbox(bleed)
                 page.set_trimbox(trim)
             tmp = Path(str(pdf_path) + ".boxes")
             document.save(tmp, garbage=3, deflate=True)
