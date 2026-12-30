@@ -204,3 +204,42 @@ def test_isbn_helpers_and_k_only_tic(tmp_path):
     assert len(ink["separation_pages"]) == 2
     assert ink["max_tic_pct"] == pytest.approx(260.0, abs=2.0)
     assert ink["passed"] is False
+
+
+
+def test_apply_boxes_uses_persisted_media_bounds_for_cover_bleedbox(tmp_path):
+    import pymupdf
+
+    spec = PageLayoutService.build_cover_layout(
+        trim_size="US_6_X_9",
+        page_count=32,
+        bleed_mm=KDP_BLEED_MM,
+    )
+    pdf_path = tmp_path / "cover-boxes.pdf"
+    page_size = (
+        spec.wrap_width_mm * 72 / 25.4,
+        spec.wrap_height_mm * 72 / 25.4,
+    )
+    pdf = canvas.Canvas(str(pdf_path), pagesize=page_size)
+    pdf.drawString(20, 20, "cover")
+    pdf.showPage()
+    pdf.save()
+
+    PrepressService.apply_boxes(
+        str(pdf_path),
+        PrepressService.boxes_for_cover(spec),
+    )
+
+    document = pymupdf.open(pdf_path)
+    try:
+        page = document[0]
+        media = page.mediabox
+        bleed = page.bleedbox
+        trim = page.trimbox
+        assert media.contains(bleed)
+        assert media.contains(trim)
+        assert bleed == page.cropbox
+        assert trim.width < bleed.width
+        assert trim.height < bleed.height
+    finally:
+        document.close()
