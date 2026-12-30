@@ -140,12 +140,14 @@ def test_review_book_uses_scene_manifest_cast_as_expected_characters(tmp_path):
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     _image(art_dir / "page_001.png")
+    reference = _image(tmp_path / "approved-reference.png")
     manifest = {
         "items": [
             {
                 "page": 1,
                 "filename": "page_001.png",
                 "characters": ["Maya", "Noor"],
+                "reference_image_path": str(reference),
                 "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
                 "spec": {"positive": "storybook forest bridge"},
             }
@@ -170,12 +172,14 @@ def test_spread_visual_review_uses_one_call_and_the_union_of_both_pages_cast(tmp
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     _image(art_dir / "spread_001_002.png")
+    reference = _image(tmp_path / "approved-reference.png")
     manifest = {
         "items": [
             {
                 "page": 1,
                 "filename": "spread_001_002.png",
                 "characters": ["Maya"],
+                "reference_image_path": str(reference),
                 "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
                 "spec": {"positive": "Maya opens the lantern"},
             },
@@ -242,12 +246,14 @@ def test_review_book_checks_candidates_until_first_visual_pass_and_selects_it(tm
     Image.new("RGB", (96, 96), (200, 20, 20)).save(candidate_one)
     Image.new("RGB", (96, 96), (20, 200, 20)).save(candidate_two)
     Image.new("RGB", (96, 96), (10, 10, 10)).save(final_image)
+    reference = _image(tmp_path / "approved-reference.png")
     manifest = {
         "items": [
             {
                 "page": 1,
                 "filename": "page_001.png",
                 "characters": ["Maya", "Noor"],
+                "reference_image_path": str(reference),
                 "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
                 "spec": {"positive": "Maya and Noor cross the forest bridge"},
                 "attempts": [
@@ -439,7 +445,7 @@ def test_visual_review_compares_approved_reference_and_generated_page_side_by_si
 
     comparison = Image.open(BytesIO(llm.image_bytes)).convert("RGB")
     assert result["passed"] is True
-    assert comparison.width > generated.stat().st_size * 0  # the review image is not the raw page
+    assert comparison.width > generated.width * 2
     assert comparison.width >= 2 * comparison.height
     assert comparison.getpixel((comparison.width // 4, comparison.height // 2)) == (20, 40, 210)
     assert comparison.getpixel((3 * comparison.width // 4, comparison.height // 2)) == (210, 30, 30)
