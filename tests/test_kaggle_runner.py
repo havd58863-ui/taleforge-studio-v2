@@ -731,3 +731,71 @@ def test_runner_and_full_auto_kernel_reject_windows_style_archive_traversal(tmp_
             pass
         else:
             raise AssertionError("Windows-style traversal paths must be rejected")
+
+
+
+def test_kaggle_kernel_repairs_a_spread_failure_using_the_shared_anchor_page(
+    tmp_path, monkeypatch
+):
+    module = _load_full_auto_kernel()
+    out = tmp_path / "full-auto"
+    out.mkdir()
+    (out / "references").mkdir()
+    (out / "manuscript.json").write_text(
+        json.dumps({
+            "pages": [
+                {"page": 7, "scene": "Maya opens the lantern", "text": "Maya opens it."},
+                {"page": 8, "scene": "Noor joins Maya", "text": "Noor joins her."},
+            ]
+        }),
+        encoding="utf-8",
+    )
+    (out / "scene_prompts.json").write_text(
+        json.dumps({
+            "items": [
+                {
+                    "page": 7,
+                    "filename": "wide_007.png",
+                    "characters": ["Maya", "Noor"],
+                    "shot_spec": {"shot_type": "wide", "focal_point": "Maya opens the lantern"},
+                },
+                {
+                    "page": 8,
+                    "filename": "wide_007.png",
+                    "reuse_page": 7,
+                    "characters": ["Maya", "Noor"],
+                },
+            ]
+        }),
+        encoding="utf-8",
+    )
+    commands = []
+    monkeypatch.setattr(module, "_publication_env", lambda: {})
+    monkeypatch.setattr(
+        module,
+        "run",
+        lambda command, **kwargs: commands.append(command) or 0,
+    )
+
+    module._regenerate_failed_pages(
+        out,
+        {
+            "failures": [
+                {
+                    "page": 8,
+                    "defects": ["character_count mismatch", "anatomy_ok failed"],
+                }
+            ]
+        },
+    )
+
+    assert len(commands) == 1
+    command = commands[0]
+    only_pages = [
+        int(command[index + 1])
+        for index, value in enumerate(command[:-1])
+        if value == "--only-page"
+    ]
+    assert only_pages == [7]
+    assert "--repair-plan" in command
+    assert "--reference-manifest" in command
