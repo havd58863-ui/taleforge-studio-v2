@@ -157,8 +157,19 @@ class VisualReviewService:
         )
         reference_value = page.get("reference_image_path")
         reference_path = self._reference_path(reference_value)
-        if reference_value and reference_path is None:
-            raise FileNotFoundError(f"approved reference image not found: {reference_value}")
+        if not reference_value or reference_path is None:
+            return {
+                "page": int(page.get("page", 0) or 0),
+                "image": str(image_path),
+                "passed": False,
+                "skipped": False,
+                "defects": [
+                    "approved character reference image is required for direct visual identity review"
+                ],
+                "expected_characters": expected_characters,
+                "expected_character_count": len(expected_characters),
+                "reference_image": None,
+            }
         image_layout_instruction = (
             "IMAGE INPUT LAYOUT: LEFT PANEL is the approved character reference; "
             "RIGHT PANEL is the generated story page. Compare the visible face, hair, "
