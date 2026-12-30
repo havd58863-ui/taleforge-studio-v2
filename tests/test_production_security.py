@@ -183,7 +183,7 @@ def test_quality_service_resolves_relative_images_only_inside_the_trusted_root(t
         "valid.png",
         allowed_root=str(root),
     )
-    assert result["image_sha256"]
+    assert result["metrics"]["image_sha256"]
 
     outside = tmp_path / "outside.png"
     Image.new("RGB", (64, 96), (120, 80, 40)).save(outside)
