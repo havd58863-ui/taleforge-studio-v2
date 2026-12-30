@@ -243,7 +243,7 @@ class StoryDirectorService:
             title=title or idea.get("title", "Untitled"),
             logline=idea.get(
                 "central_conflict",
-                idea.get("premise", "A child must choose kindness when it is hard."),
+                idea.get("premise", ""),
             ),
             audience=f"children {age_min}-{age_max}",
             age_band=band,
