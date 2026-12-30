@@ -5,7 +5,6 @@ The skill guides model behavior; it never supplies fixed story prose or patches.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
