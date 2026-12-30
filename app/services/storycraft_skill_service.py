@@ -450,6 +450,7 @@ class StoryCraftSkillService:
             selection = self.select_narrative_form(idea, recent_forms=recent_forms)
             brief.narrative_form = selection["form"]
             brief.narrative_form_source = selection["source"]
+        self.apply_beat_directives(brief.beats, selection["form"])
 
         identity = getattr(brief, "creative_identity", None) or self.extract_creative_identity(
             idea, getattr(brief, "publisher_contract", None)
