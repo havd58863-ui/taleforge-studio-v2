@@ -20,15 +20,15 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 231
+EXPECTED_CORE_TOTAL = 234
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
-    "app": 95,
+    "app": 96,
     "scripts": 35,
-    "docs": 13,
+    "docs": 14,
     "assets": 20,
-    "tests": 25,
+    "tests": 26,
     ".github": 8,
     "kaggle": 10,
     "training": 2,
@@ -47,6 +47,7 @@ CRITICAL: List[str] = [
     ".agents/skills/test-driven-development/SKILL.md",
     ".agents/skills/writing-plans/SKILL.md",
     ".agents/skills/requesting-code-review/SKILL.md",
+    ".agents/skills/taleforge-literary-author/SKILL.md",
     "docs/superpowers/plans/2026-12-27-agentic-engineering-toolchain.md",
     ".env.example", ".gitignore", ".gitattributes", ".dockerignore",
     "Dockerfile", "docker-compose.yml", "Makefile", "LICENSE", "README.md", "SECURITY.md",
@@ -67,6 +68,7 @@ CRITICAL: List[str] = [
     "app/templates/studio_login.html", "app/templates/studio_project.html",
     "app/static/css/studio.css", "app/static/js/studio.js",
     "app/services/story_director_service.py", "app/services/story_writer_service.py",
+    "app/services/storycraft_skill_service.py",
     "app/services/diversity_registry_service.py", "app/services/manuscript_quality_service.py",
     "app/services/editorial_review_service.py", "app/services/market_research_service.py",
     "app/services/series_service.py", "app/services/language_policy.py",
@@ -107,6 +109,7 @@ CRITICAL: List[str] = [
     "kaggle/jobs/train-writer/kernel-metadata.json", "kaggle/jobs/train-writer/main.py",
     "kaggle/jobs/train-writer/README.md",
     "training/characters/README.md",
+    "tests/test_storycraft_skill.py",
     "tests/test_app.py", "tests/test_phase1_trade_contract.py",
     "tests/test_phase2_writer_craft.py", "tests/test_phase3_art_consistency.py",
     "tests/test_diversity_quality.py",
@@ -116,6 +119,7 @@ CRITICAL: List[str] = [
     "tests/test_web_dashboard.py", "tests/test_phase9_studio_pro.py",
     "tests/test_kaggle_runner.py", "tests/test_ollama_runtime.py",
     "tests/test_super_resolution.py", "tests/test_publication_gate.py",
+    "docs/superpowers/plans/2026-12-30-literary-author-skill.md",
     "docs/MASTER_PLAN.md", "docs/TOOLCHAIN.md", "docs/N8N.md", "docs/UPLOAD_GUIDE.md",
     "docs/FIXES.md", "docs/QUALITY.md", "docs/STORY_PIPELINE.md", "docs/AUDIT.md",
     "docs/PRODUCTION_ROADMAP_STATE.md",
