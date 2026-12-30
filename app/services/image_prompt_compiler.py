@@ -262,7 +262,7 @@ class ImagePromptCompiler:
             if engine == "sdxl":
                 positive, truncated = self._fit_clip_segments(
                     [s for s in segments if s],
-                    priority=[subject, identity_text, trigger_text, style_text, lesson_text],
+                    priority=[subject, style_text, identity_text, trigger_text, lesson_text],
                 )
             else:
                 truncated = False
