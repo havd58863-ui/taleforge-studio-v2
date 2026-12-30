@@ -69,6 +69,10 @@ class SceneQualityService:
             observed = str(failure.get("observed_shot_type") or "").lower()
             defects_list = [str(value) for value in failure.get("defects") or []]
             defects = " ".join(defects_list).lower()
+            # Missing cast metadata is a manifest defect, not an image defect.
+            # Retrying pixels cannot recover a trustworthy expected character list.
+            if "expected character list missing" in defects:
+                continue
             repair = pages.setdefault(
                 anchor_page,
                 {
@@ -80,7 +84,12 @@ class SceneQualityService:
             repair["defects"] = list(dict.fromkeys(repair["defects"] + defects_list))
 
             portrait_failure = (
-                "portrait" in defects or "shot mismatch" in defects
+                "portrait" in defects
+                or "shot mismatch" in defects
+                or "subject too dominant" in defects
+                or "subject_area_ratio" in defects
+                or "environment_visible" in defects
+                or "environment is not readable" in defects
                 or (observed == "close_up" and planned != "close_up")
             )
             if portrait_failure:
@@ -108,7 +117,12 @@ class SceneQualityService:
                 )
                 append_text(repair, "reason", "pull the camera back and restore the place")
 
-            if "focal point" in defects or "missing" in defects or "action" in defects:
+            if (
+                "focal point" in defects
+                or "focal_point" in defects
+                or "missing" in defects
+                or "action" in defects
+            ):
                 focal = str(shot.get("focal_point") or "")
                 append_text(
                     repair,
@@ -264,6 +278,58 @@ class SceneQualityService:
                 )
                 repair["seed_offset"] = max(int(repair.get("seed_offset") or 0), 1801)
                 append_text(repair, "reason", "restore the planned story scene")
+
+            if "composition_ok" in defects or "composition" in defects:
+                planned_composition = str(
+                    shot.get("composition")
+                    or shot.get("foreground")
+                    or ""
+                ).strip()
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    (
+                        f"restore the planned composition exactly: {planned_composition}; "
+                        "maintain clear foreground, midground and background separation"
+                        if planned_composition
+                        else "restore the planned composition with clear silhouettes and readable foreground, midground and background"
+                    ),
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "unbalanced framing, cropped focal subject, blocked silhouettes, "
+                    "confused foreground and background, competing focal points",
+                )
+                append_text(repair, "reason", "restore planned composition and scene readability")
+
+            if "gutter_clear" in defects or "binding gutter" in defects:
+                gutter_side = str(
+                    item.get("gutter_side")
+                    or failed_item.get("gutter_side")
+                    or failure.get("gutter_side")
+                    or shot.get("gutter_side")
+                    or "center"
+                ).strip().lower()
+                if gutter_side not in {"left", "right", "center"}:
+                    gutter_side = "center"
+                repair["gutter_side"] = gutter_side
+                gutter_description = (
+                    "central fold between the two spread pages"
+                    if gutter_side == "center"
+                    else f"{gutter_side} binding edge"
+                )
+                append_text(
+                    repair,
+                    "prompt_extra",
+                    f"keep every face, hand, word, title and focal action clear of the {gutter_description}",
+                )
+                append_text(
+                    repair,
+                    "negative_extra",
+                    "face, hand, text, title or focal object intruding into the binding gutter or central fold",
+                )
+                append_text(repair, "reason", "protect the binding gutter and central fold")
 
             if "text" in defects or "clutter" in defects:
                 append_text(
