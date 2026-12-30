@@ -231,3 +231,33 @@ def test_production_internal_error_response_does_not_leak_exception_details(tmp_
     assert response.status_code == 500
     assert response.get_json()["message"] == "An unexpected error occurred"
     assert "/srv/taleforge/private" not in response.get_data(as_text=True)
+
+
+
+def test_quality_service_rechecks_root_after_file_path_is_resolved(tmp_path, monkeypatch):
+    root = tmp_path / "output"
+    root.mkdir()
+    image_path = root / "candidate.png"
+    Image.new("RGB", (1800, 1800), (120, 80, 40)).save(image_path)
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (1800, 1800), (80, 120, 40)).save(outside)
+
+    original = QualityService.evaluate_image
+
+    def swap_to_external_symlink_before_open(path, *args, **kwargs):
+        target = Path(path)
+        target.unlink()
+        target.symlink_to(outside)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(
+        QualityService,
+        "evaluate_image",
+        staticmethod(swap_to_external_symlink_before_open),
+    )
+
+    with pytest.raises(ValueError, match="outside the allowed storage root"):
+        QualityService.evaluate_image_from_root(
+            "candidate.png",
+            allowed_root=str(root),
+        )
