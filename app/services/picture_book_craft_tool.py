@@ -249,7 +249,7 @@ class PictureBookCraftTool:
             "You are a senior children's picture-book author and editor. "
             "You write read-aloud text that leaves room for the illustrator. "
             "You follow the craft contract exactly, but you invent every sentence yourself."
-        ) + "\\n\\n" + skill_context["system"]
+        ) + "\n\n" + skill_context["system"]
         user = (
             f"TITLE: {brief.title}\n"
             f"LOGLINE: {brief.logline}\n"
