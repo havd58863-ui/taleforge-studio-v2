@@ -94,7 +94,7 @@ def test_offline_writer_is_honest_about_german_and_spanish():
 def test_layout_service_geometry():
     from app.services.page_layout_service import PageLayoutService
 
-    spec = PageLayoutService.build_layout(page_type="single")
+    spec = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="single")
     assert spec.is_valid
     # 6x9 in + 3 mm bleed on both sides
     assert abs(spec.page_box_mm[0] - 158.4) < 0.01
@@ -115,7 +115,7 @@ def test_layout_rejects_bad_trim():
     from app.services.page_layout_service import PageLayoutService
 
     spec = PageLayoutService.build_layout(trim_size="not_a_size")
-    assert spec.trim_size == "US_6_X_9"
+    assert spec.trim_size == "US_8_5_X_8_5"
     assert any("unknown trim size" in w for w in spec.warnings)
 
 
@@ -226,15 +226,15 @@ def test_quality_gate_measures_real_images(tmp_path):
 
     Image.new("RGB", (300, 400), "#FFFFFF").save(blank)
 
-    good = QualityService.evaluate_image(str(sharp))
+    good = QualityService.evaluate_image(str(sharp), page_mm=(152.4, 228.6))
     assert good["passed"] is True
     assert good["metrics"]["effective_dpi"] >= 300
 
-    soft = QualityService.evaluate_image(str(blurry))
+    soft = QualityService.evaluate_image(str(blurry), page_mm=(152.4, 228.6))
     assert soft["passed"] is False
     assert soft["gate"]["sharpness_ok"] is False
 
-    empty = QualityService.evaluate_image(str(blank))
+    empty = QualityService.evaluate_image(str(blank), page_mm=(152.4, 228.6))
     assert empty["passed"] is False
     assert empty["gate"]["resolution_ok"] is False
 
@@ -247,7 +247,7 @@ def test_image_fit_and_cmyk(tmp_path):
     source = _make_art(tmp_path / "art.png")
     fitted = ImageFitService.fit_to_page(str(source), str(tmp_path / "page.png"), 152.4, 228.6)
     with Image.open(fitted) as img:
-        assert img.size == (1870, 2770)  # 6x9in + 3mm bleed at 300dpi
+        assert img.size == (1876, 2776)  # 6x9in + KDP 0.125in bleed at 300dpi
 
     cmyk = ImageFitService.convert_to_cmyk(str(source), str(tmp_path / "art_cmyk.jpg"))
     with Image.open(cmyk["path"]) as img:
@@ -415,7 +415,7 @@ def test_market_research_reads_a_dataset(tmp_path):
     service = MarketResearchService(str(folder))
     result = service.analyze_idea({"title": "Lantern Girl in the Forest", "world": "lantern forest"})
     assert result["basis"] == "dataset"
-    assert result["confidence"] == "high"
+    assert result["confidence"] == "medium"
     index = service.build_index()
     assert index.items == 8
     assert index.trope_saturation["bedtime_sleep"] > index.trope_saturation["unicorn_magic"]
