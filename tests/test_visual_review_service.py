@@ -558,3 +558,37 @@ def test_review_book_rejects_reference_images_outside_the_approved_reference_roo
         "approved character reference image is missing" in defect
         for defect in result["failures"][0]["defects"]
     )
+
+
+
+def test_review_book_resolves_relative_references_inside_approved_root(tmp_path):
+    art_dir = tmp_path / "art"
+    reference_root = tmp_path / "references"
+    art_dir.mkdir()
+    (reference_root / "characters").mkdir(parents=True)
+    _image(art_dir / "page_001.png")
+    _image(reference_root / "characters" / "maya.png")
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(
+        json.dumps({
+            "items": [{
+                "page": 1,
+                "filename": "page_001.png",
+                "characters": ["Maya"],
+                "reference_image_path": "characters/maya.png",
+                "shot_spec": {"shot_type": "wide"},
+            }]
+        }),
+        encoding="utf-8",
+    )
+    llm = _FakeVisionLLM(_valid_payload(character_count=1))
+    result = VisualReviewService(llm=llm).review_book(
+        {"pages": [{"page": 1, "scene": "Maya crosses the bridge"}]},
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    assert result["passed"] is True
+    assert result["pages"][0]["reference_image"] == str(
+        (reference_root / "characters" / "maya.png").resolve()
+    )
