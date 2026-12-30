@@ -183,8 +183,9 @@ class ProductionLessonsService:
             form = str(entry.get("narrative_form", "") or "").strip()
             if form:
                 narrative_form_counts[form] += 1
-                if form not in recent_narrative_forms:
-                    recent_narrative_forms.append(form)
+                if form in recent_narrative_forms:
+                    recent_narrative_forms.remove(form)
+                recent_narrative_forms.append(form)
             gap = str(entry.get("market_gap", "") or "").strip()
             if gap and gap not in gaps:
                 gaps.append(gap)
