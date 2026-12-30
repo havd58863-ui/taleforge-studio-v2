@@ -1,4 +1,5 @@
 from app.services.diversity_registry_service import DiversityRegistryService
+from app.services.idea_service import IdeaService
 from app.services.picture_book_craft_tool import PictureBookCraftTool
 from app.services.production_lessons_service import ProductionLessonsService
 from app.services.story_director_service import StoryDirectorService
@@ -128,3 +129,29 @@ def test_skill_documents_are_present_and_selectively_loaded():
     assert "Picture-book craft" in context["references"]
     assert "nostalgia" in context["references"].lower()
     assert context["narrative_form"] == "memory_nostalgia"
+
+
+
+def test_idea_generation_does_not_invent_a_generic_emotional_lesson():
+    idea = IdeaService()._normalise_idea(
+        {
+            "title": "The Window That Whistled",
+            "premise": "A child wants to understand why the old window sings whenever the wind turns.",
+            "setting": "A small house on a windy hill",
+            "world": "The window carries a different note for each direction of the wind.",
+            "central_conflict": "The child cannot tell whether the sound is a warning or a song.",
+            "genre": "mystery",
+            "characters": [
+                {"name": "Iris", "role": "child protagonist", "visual_summary": "A child in a blue coat"},
+                {"name": "Moss", "role": "companion", "visual_summary": "A small grey cat with a green ribbon"},
+            ],
+        },
+        {},
+        4,
+        8,
+        "en",
+    )
+    assert idea["emotional_core"] == ""
+    assert idea["lesson_value"] == ""
+    brief = StoryDirectorService().build_brief(idea, age_min=4, age_max=8, page_count=9)
+    assert "kindness when it is hard" not in brief.logline.lower()
