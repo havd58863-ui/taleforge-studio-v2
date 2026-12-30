@@ -160,6 +160,16 @@ class VisualReviewService:
             "identity_match", "anatomy_ok", "clothing_ok", "scene_match",
             "text_area_clear", "focal_point_present", "style_match", "composition_ok",
         ]
+        severity = str(payload.get("severity") or "").strip().lower()
+        if severity not in {"none", "minor", "major", "critical"}:
+            defects.append("visual severity missing or invalid")
+            passed = False
+        elif severity in {"major", "critical"}:
+            defects.append(f"critical visual severity: {severity}")
+            passed = False
+        elif severity == "none" and defects:
+            defects.append("severity none conflicts with reported visual defects")
+            passed = False
         shot = page.get("shot_spec") or {}
         shot_type = str(shot.get("shot_type", "") or "").strip().lower().replace("-", "_")
         if shot_type != "close_up":
