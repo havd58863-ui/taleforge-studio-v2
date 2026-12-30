@@ -8,7 +8,7 @@ Add a production-facing literary craft skill to TaleForge Studio v2 that improve
 
 - Do not replace the LLM writer, StoryBrief, picture-book craft checks, editorial review, or publication gates.
 - Do not create fixed prose, stock openings/endings, page-turn clauses, sensory fillers, or automatic prose rewrites.
-- Do not create an account/authentication system in this change. The current repository has no account model; identity will be accepted as optional project/idea metadata and can later be populated from an account profile.
+- Do not create a multi-tenant account/authentication system in this change. The current Studio is a single PIN-protected workspace; provide a studio-wide publisher identity JSON profile plus per-request overrides.
 - Do not force every story to be mysterious, nostalgic, magical, conflict-led, or to use one structure.
 
 ## Existing architecture
@@ -34,6 +34,7 @@ Use the method-selection, craft-diagnosis, and revision approach from [nonomnono
 - `.agents/skills/taleforge-literary-author/references/revision-and-quality.md`
 - `.agents/skills/taleforge-literary-author/THIRD_PARTY_NOTICES.md`
 - `app/services/storycraft_skill_service.py`
+- `assets/creative_identity.json`
 - `tests/test_storycraft_skill.py`
 
 ### Modify
@@ -56,7 +57,7 @@ Use the method-selection, craft-diagnosis, and revision approach from [nonomnono
 ## Risk controls
 
 - Preserve all existing page-count, age-band, word-budget, language, refrain, image, editorial, and publication contracts.
-- The account identity is optional metadata for now; do not represent it as persisted account state.
+- The committed studio-wide identity profile is intentionally blank until the publisher supplies their actual voice and values. Per-request identity takes precedence; do not represent the single PIN-protected workspace as a multi-account profile system.
 - Treat nostalgia and mystery as available emotional/narrative modes, not mandatory ingredients.
 - Do not use a simple keyword score to override a human/user-selected form.
 - If a quality check cannot be run in this environment, state that explicitly and do not mark it passed.
