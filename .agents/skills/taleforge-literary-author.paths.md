@@ -9,6 +9,7 @@ paths:
   - tests/test_phase2_writer_craft.py
   - tests/test_diversity_quality.py
   - tests/test_self_improvement_loop.py
+  - assets/creative_identity.json
 ---
 
 # Literary author skill path rules
