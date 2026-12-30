@@ -5,12 +5,14 @@ The skill guides model behavior; it never supplies fixed story prose or patches.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILL_ROOT = (
-    Path(__file__).resolve().parents[2]
+    REPO_ROOT
     / ".agents"
     / "skills"
     / "taleforge-literary-author"
@@ -270,6 +272,29 @@ class StoryCraftSkillService:
         self.skill_root = Path(skill_root) if skill_root else SKILL_ROOT
 
     @classmethod
+    def _configured_account_identity(cls) -> Optional[Dict[str, Any]]:
+        """Load a studio-wide identity when a request/project did not supply one."""
+        raw_json = os.getenv("TALEFORGE_ACCOUNT_IDENTITY_JSON", "").strip()
+        if raw_json:
+            try:
+                payload = json.loads(raw_json)
+                if isinstance(payload, dict):
+                    return payload
+            except (TypeError, ValueError):
+                pass
+        configured_path = os.getenv("TALEFORGE_ACCOUNT_IDENTITY_FILE", "").strip()
+        identity_path = (
+            Path(configured_path).expanduser()
+            if configured_path
+            else REPO_ROOT / "assets" / "creative_identity.json"
+        )
+        try:
+            payload = json.loads(identity_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError):
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    @classmethod
     def extract_creative_identity(
         cls,
         idea: Optional[Dict[str, Any]] = None,
@@ -283,6 +308,7 @@ class StoryCraftSkillService:
             idea.get("publisher_identity"),
             contract.get("account_identity") if isinstance(contract, dict) else None,
             contract.get("creative_identity") if isinstance(contract, dict) else None,
+            cls._configured_account_identity(),
         )
         raw = next((value for value in sources if value), None)
         if isinstance(raw, str):
@@ -473,6 +499,7 @@ class StoryCraftSkillService:
         core = self._read_reference("SKILL.md", max_chars=4800)
         identity_reference = self._read_reference("references/identity-and-variety.md")
         picture_reference = self._read_reference("references/picture-book-craft.md")
+        revision_reference = self._read_reference("references/revision-and-quality.md")
         topical_reference = ""
         if selection["form"] in {"mystery_reveal", "memory_nostalgia", "wonder_discovery"}:
             topical_reference = self._read_reference("references/mystery-memory-emotion.md")
@@ -504,7 +531,9 @@ class StoryCraftSkillService:
             "IDENTITY AND VARIETY GUIDANCE\n"
             f"{identity_reference}\n\n"
             "PICTURE-BOOK CRAFT GUIDANCE\n"
-            f"{picture_reference}\n"
+            f"{picture_reference}\n\n"
+            "REVISION AND QUALITY GUIDANCE\n"
+            f"{revision_reference}\n"
             + (
                 "\n\nMYSTERY, MEMORY, AND EMOTIONAL RESONANCE\n" + topical_reference
                 if topical_reference else ""
@@ -522,6 +551,6 @@ class StoryCraftSkillService:
             "narrative_form_source": selection["source"],
             "identity": identity_text,
             "references": "\n\n".join(
-                value for value in (identity_reference, picture_reference, topical_reference) if value
+                value for value in (identity_reference, picture_reference, revision_reference, topical_reference) if value
             ),
         }
