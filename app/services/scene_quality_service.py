@@ -177,6 +177,25 @@ class SceneQualityService:
                     else "show only the planned story characters; no additional people or figures"
                 )
                 append_text(repair, "prompt_extra", cast_clause)
+                scene_parts = []
+                for page_data in (
+                    book_pages.get(anchor_page) or {},
+                    book_pages.get(failed_page) or {},
+                ):
+                    scene_text = str(
+                        page_data.get("scene") or page_data.get("text") or ""
+                    ).strip()
+                    if scene_text and scene_text not in scene_parts:
+                        scene_parts.append(scene_text)
+                focal = str(shot.get("focal_point") or "").strip()
+                if focal and focal not in scene_parts:
+                    scene_parts.insert(0, focal)
+                if scene_parts:
+                    append_text(
+                        repair,
+                        "prompt_extra",
+                        f"preserve the exact planned story action: {' | '.join(scene_parts)}",
+                    )
                 append_text(
                     repair,
                     "negative_extra",
@@ -190,8 +209,8 @@ class SceneQualityService:
                 append_text(
                     repair,
                     "prompt_extra",
-                    "match the approved character reference sheet exactly; preserve face, "
-                    "hair, age, body proportions and signature features",
+                    "use the approved reference; preserve the exact character face, hair, "
+                    "age, body proportions and signature features",
                 )
                 append_text(
                     repair,
@@ -206,7 +225,7 @@ class SceneQualityService:
                 append_text(
                     repair,
                     "prompt_extra",
-                    "preserve each character's approved clothing, colours and props exactly",
+                    "preserve clothing and props exactly; keep each character's approved colours and outfit",
                 )
                 append_text(
                     repair,
