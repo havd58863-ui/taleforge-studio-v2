@@ -511,3 +511,40 @@ def test_standalone_visual_review_fails_closed_without_reference_image(tmp_path)
     assert result["passed"] is False
     assert llm.calls == 0
     assert any("approved character reference image is required" in defect for defect in result["defects"])
+
+
+
+def test_review_book_rejects_reference_images_outside_the_approved_reference_root(tmp_path):
+    art_dir = tmp_path / "art"
+    references_dir = tmp_path / "references"
+    art_dir.mkdir()
+    references_dir.mkdir()
+    _image(art_dir / "page_001.png")
+    external_reference = _image(tmp_path / "private-outside-root.png")
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(
+        json.dumps({
+            "items": [{
+                "page": 1,
+                "filename": "page_001.png",
+                "characters": ["Maya"],
+                "reference_image_path": str(external_reference),
+                "shot_spec": {"shot_type": "wide"},
+            }]
+        }),
+        encoding="utf-8",
+    )
+    llm = _FakeVisionLLM(_valid_payload())
+
+    result = VisualReviewService(llm=llm).review_book(
+        {"pages": [{"page": 1, "scene": "Maya crosses the bridge"}]},
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    assert result["passed"] is False
+    assert llm.calls == 0
+    assert any(
+        "approved character reference image is missing" in defect
+        for defect in result["failures"][0]["defects"]
+    )
