@@ -70,6 +70,7 @@ def test_visual_review_rejects_anatomy_failure_even_when_model_claims_passed(tmp
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -88,6 +89,7 @@ def test_visual_review_rejects_missing_required_boolean_checks(tmp_path):
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya crosses the forest bridge",
             "expected_characters": ["Maya"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -106,6 +108,7 @@ def test_visual_review_rejects_wrong_character_count(tmp_path):
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -125,6 +128,7 @@ def test_visual_review_requires_expected_cast_and_exact_shot_metadata(tmp_path):
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya crosses the forest bridge",
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
         },
@@ -223,6 +227,7 @@ def test_visual_review_rejects_portrait_scale_in_a_planned_wide_scene(tmp_path):
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -348,6 +353,7 @@ def test_visual_review_rejects_critical_content_in_binding_gutter(tmp_path):
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya discovers a glowing seed",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -367,6 +373,7 @@ def test_visual_review_rejects_critical_content_on_spread_center_fold(tmp_path):
         _image(tmp_path / "spread.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -389,6 +396,7 @@ def test_visual_review_rejects_major_or_critical_defects_even_if_model_claims_pa
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
@@ -407,6 +415,7 @@ def test_visual_review_rejects_missing_or_unknown_severity(tmp_path):
         _image(tmp_path / "page.png"),
         {
             "page": 1,
+            "reference_image_path": str(_image(tmp_path / "standalone-approved-reference.png")),
             "scene": "Maya and Noor cross the forest bridge",
             "expected_characters": ["Maya", "Noor"],
             "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
