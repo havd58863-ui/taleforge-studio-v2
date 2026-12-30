@@ -616,6 +616,10 @@ def _regenerate_failed_pages(out: Path, review: dict) -> None:
         except (OSError, ValueError):
             book = {}
     repair_plan = SceneQualityService().repair_plan(review, scene_manifest, book)
+    if not repair_plan:
+        raise RuntimeError(
+            "visual review failed but no directed repair plan could be produced; refusing to continue"
+        )
     repair_path = SceneQualityService.write(repair_plan, out / "repair_plan.json")
     log(f"directed repair plan: {sorted(repair_plan)} -> {repair_path}")
     command = [
@@ -629,7 +633,10 @@ def _regenerate_failed_pages(out: Path, review: dict) -> None:
         "--max-spreads", "13",
     ]
     limit = max(1, int(os.getenv("VISUAL_REGEN_LIMIT", "24") or 24))
-    selected = failures[:limit]
+    # A right-hand spread page reuses the left-hand page's single image.
+    # SceneQualityService maps such failures back to that shared anchor; only
+    # the repair-plan keys can safely be sent to --only-page.
+    selected = sorted(repair_plan)[:limit]
     for page in selected:
         command.extend(["--only-page", str(page)])
     log(f"regenerating flagged pages: {selected}")
