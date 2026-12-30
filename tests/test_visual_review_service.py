@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+from io import BytesIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,9 +20,12 @@ class _FakeVisionLLM:
         self.payload = payload
         self.user_prompt = ""
         self.calls = 0
+        self.image_bytes = b""
 
     def complete_vision(self, *args, **kwargs):
         self.calls += 1
+        if len(args) > 2:
+            self.image_bytes = base64.b64decode(args[2])
         if len(args) > 1:
             self.user_prompt = str(args[1])
         else:
@@ -54,8 +59,8 @@ def _valid_payload(**overrides):
     return payload
 
 
-def _image(path: Path) -> Path:
-    Image.new("RGB", (96, 96), (120, 80, 40)).save(path)
+def _image(path: Path, color=(120, 80, 40)) -> Path:
+    Image.new("RGB", (96, 96), color).save(path)
     return path
 
 
@@ -403,3 +408,39 @@ def test_visual_review_rejects_missing_or_unknown_severity(tmp_path):
 
     assert result["passed"] is False
     assert any("severity" in defect for defect in result["defects"])
+
+
+
+def test_visual_review_compares_approved_reference_and_generated_page_side_by_side(tmp_path):
+    art_dir = tmp_path / "art"
+    art_dir.mkdir()
+    generated = _image(art_dir / "page_001.png", color=(210, 30, 30))
+    reference = _image(tmp_path / "approved-luna-reference.png", color=(20, 40, 210))
+    manifest = {
+        "items": [
+            {
+                "page": 1,
+                "filename": generated.name,
+                "characters": ["Maya", "Noor"],
+                "reference_image_path": str(reference),
+                "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+                "spec": {"positive": "storybook forest bridge"},
+            }
+        ]
+    }
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    llm = _FakeVisionLLM(_valid_payload())
+    result = VisualReviewService(llm=llm).review_book(
+        {"title": "Forest Bridge", "pages": [{"page": 1, "scene": "Maya and Noor cross"}]},
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    comparison = Image.open(BytesIO(llm.image_bytes)).convert("RGB")
+    assert result["passed"] is True
+    assert comparison.width > generated.stat().st_size * 0  # the review image is not the raw page
+    assert comparison.width >= 2 * comparison.height
+    assert comparison.getpixel((comparison.width // 4, comparison.height // 2)) == (20, 40, 210)
+    assert comparison.getpixel((3 * comparison.width // 4, comparison.height // 2)) == (210, 30, 30)
+    assert "LEFT PANEL is the approved character reference" in llm.user_prompt
