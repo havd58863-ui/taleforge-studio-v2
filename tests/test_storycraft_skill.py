@@ -155,3 +155,23 @@ def test_idea_generation_does_not_invent_a_generic_emotional_lesson():
     assert idea["lesson_value"] == ""
     brief = StoryDirectorService().build_brief(idea, age_min=4, age_max=8, page_count=9)
     assert "kindness when it is hard" not in brief.logline.lower()
+
+
+def test_configured_account_identity_is_a_fallback_and_request_identity_wins(tmp_path, monkeypatch):
+    profile = tmp_path / "creative_identity.json"
+    profile.write_text(
+        '{"name": "The Hearth Press", "voice": "warm and lyrical", '
+        '"values": ["wonder", "belonging"]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TALEFORGE_ACCOUNT_IDENTITY_FILE", str(profile))
+
+    configured = StoryCraftSkillService.extract_creative_identity({})
+    assert configured["name"] == "The Hearth Press"
+    assert configured["voice"] == "warm and lyrical"
+
+    request_identity = StoryCraftSkillService.extract_creative_identity(
+        {"account_identity": {"name": "One-off imprint", "voice": "comic and brisk"}}
+    )
+    assert request_identity["name"] == "One-off imprint"
+    assert request_identity["voice"] == "comic and brisk"
