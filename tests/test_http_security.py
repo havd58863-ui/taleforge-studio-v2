@@ -36,6 +36,24 @@ def test_quality_image_requires_a_trusted_root_before_file_access(tmp_path):
         QualityService.evaluate_image(str(image_path))
 
 
+def test_quality_image_rejects_absolute_image_paths_even_with_a_root(tmp_path):
+    image_path = tmp_path / "input.png"
+    Image.new("RGB", (512, 512), "white").save(image_path)
+    with pytest.raises(ValueError, match="safe filename"):
+        QualityService.evaluate_image(
+            str(image_path),
+            allowed_root=str(tmp_path),
+        )
+
+
+def test_quality_image_rejects_traversal_filename(tmp_path):
+    with pytest.raises(ValueError, match="safe filename"):
+        QualityService.evaluate_image(
+            "../outside.png",
+            allowed_root=str(tmp_path),
+        )
+
+
 def test_quality_image_rejects_symlink_escape_from_allowed_root(tmp_path):
     allowed_root = tmp_path / "allowed"
     allowed_root.mkdir()
@@ -49,7 +67,7 @@ def test_quality_image_rejects_symlink_escape_from_allowed_root(tmp_path):
 
     with pytest.raises(ValueError, match="outside the trusted root"):
         QualityService.evaluate_image(
-            str(escape),
+            escape.name,
             allowed_root=str(allowed_root),
         )
 

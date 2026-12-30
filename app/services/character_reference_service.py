@@ -329,7 +329,7 @@ class CharacterReferenceService:
         sheet.save(sheet_path, dpi=(300, 300))
         labeled.save(labeled_path, dpi=(300, 300))
         quality = QualityService.evaluate_image(
-            str(sheet_path),
+            sheet_path.name,
             allowed_root=str(output.resolve()),
             page_mm=_page_mm(sheet.width, sheet.height),
             target_dpi=300,

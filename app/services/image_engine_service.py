@@ -845,7 +845,7 @@ class ImageEngineService:
                 generate_kwargs["ip_adapter_scale"] = attempt_adapter
             result = self.generate(prompt, output_path, **generate_kwargs)
             quality = QualityService.evaluate_image(
-                result.path,
+                Path(result.path).name,
                 allowed_root=allowed_root,
                 page_mm=page_mm,
                 target_dpi=target_dpi,

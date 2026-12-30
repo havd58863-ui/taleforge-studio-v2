@@ -4,14 +4,20 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 import numpy as np
 from PIL import Image
+from werkzeug.utils import secure_filename
 
 MM_PER_INCH = 25.4
+_SAFE_IMAGE_FILENAME = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.(?:png|jpe?g|webp|bmp|tiff?)$",
+    re.IGNORECASE,
+)
 
 WEIGHTS = {
     "character_consistency": 0.25,
@@ -206,15 +212,20 @@ class QualityService:
         """
         if not allowed_root:
             raise ValueError("a trusted root is required for image inspection")
+        if (
+            not isinstance(image_path, str)
+            or secure_filename(image_path) != image_path
+            or not _SAFE_IMAGE_FILENAME.fullmatch(image_path)
+        ):
+            raise ValueError("image path must be a safe filename inside the trusted root")
         try:
-            # Resolve symlinks before checking containment. The path-injection
-            # guard uses the normalized image path and a separator-bounded root.
             resolved_root = os.path.realpath(allowed_root)
-            resolved_image = os.path.realpath(image_path)
-            root_prefix = os.path.join(resolved_root, "")
             if not os.path.isdir(resolved_root):
                 raise FileNotFoundError(resolved_root)
-            if not resolved_image.startswith(root_prefix):
+            # The filename allowlist above prevents absolute paths, separators,
+            # and traversal components. realpath resolves any in-root symlink.
+            resolved_image = os.path.realpath(os.path.join(resolved_root, image_path))
+            if not resolved_image.startswith(resolved_root + os.sep):
                 raise ValueError("image path is outside the trusted root")
             if not os.path.isfile(resolved_image):
                 raise FileNotFoundError(resolved_image)

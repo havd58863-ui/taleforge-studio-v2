@@ -743,9 +743,9 @@ def quality_image():
     trusted_root = Path(current_app.config[root_config_key]).resolve(strict=True)
     return jsonify(
         QualityService.evaluate_image(
-            str(path),
+            path.name,
             page_mm=page,
-            allowed_root=str(trusted_root),
+            allowed_root=str(path.parent),
         )
     )
 
