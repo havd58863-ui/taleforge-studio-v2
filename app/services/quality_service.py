@@ -227,6 +227,7 @@ class QualityService:
         return QualityService.evaluate_image(
             str(candidate),
             page_mm=page_mm,
+            allowed_root=str(root),
             **kwargs,
         )
 
