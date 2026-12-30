@@ -242,6 +242,21 @@ also accepted. The identity is treated as a compass for voice, values, audience,
 and boundaries—not as a mandatory genre, plot, moral, recurring prop, opening,
 or ending. The visual style bible remains a separate concern.
 
+The studio-wide publisher profile is read from `assets/creative_identity.json`
+when a story request does not provide its own identity. Set
+`TALEFORGE_ACCOUNT_IDENTITY_FILE` to use another JSON file, or
+`TALEFORGE_ACCOUNT_IDENTITY_JSON` to supply the profile through environment
+configuration. Request/project identity takes precedence over the studio-wide
+profile. The committed profile is intentionally blank; fill it with the
+publisher's actual promise, values, audience, voice, and boundaries. Do not
+insert API keys, private account IDs, or credentials in this file.
+
+The current Studio login is a single PIN-protected workspace rather than a
+multi-account profile system. This profile therefore represents the studio's
+publisher identity globally; per-story identity overrides are supported in
+the request. A future multi-tenant account system would need a profile lookup
+keyed to the authenticated account.
+
 When no form is supplied, TaleForge infers one from the story concept. A
 generated form is treated as an adaptive suggestion; recent history may lead
 the writer to choose a different, still-fitting form. A form supplied explicitly
