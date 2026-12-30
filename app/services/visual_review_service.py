@@ -85,7 +85,11 @@ class VisualReviewService:
         return ratio if math.isfinite(ratio) and 0.0 <= ratio <= 1.0 else None
 
     @staticmethod
-    def _reference_path(value: Any, art_root: Optional[Path] = None) -> Optional[Path]:
+    def _reference_path(
+        value: Any,
+        art_root: Optional[Path] = None,
+        allowed_root: Optional[Path] = None,
+    ) -> Optional[Path]:
         raw = str(value or "").strip()
         if not raw:
             return None
@@ -94,10 +98,20 @@ class VisualReviewService:
             Path.cwd() / candidate,
             *(([art_root.parent / candidate, art_root / candidate]) if art_root else []),
         ]
+        root = None
+        if allowed_root is not None:
+            try:
+                root = allowed_root.resolve(strict=True)
+                if not root.is_dir():
+                    return None
+            except (OSError, RuntimeError):
+                return None
         for choice in choices:
             try:
                 resolved = choice.resolve(strict=True)
-            except (OSError, RuntimeError):
+                if root is not None:
+                    resolved.relative_to(root)
+            except (OSError, RuntimeError, ValueError):
                 continue
             if resolved.is_file():
                 return resolved
@@ -509,7 +523,12 @@ class VisualReviewService:
                 or (prompt or {}).get("reference_image_path")
                 or primary_page.get("reference_image_path")
             )
-            reference_path = self._reference_path(reference_value, art_root)
+            approved_reference_root = art_root.parent / "references"
+            reference_path = self._reference_path(
+                reference_value,
+                art_root,
+                allowed_root=approved_reference_root,
+            )
             if reference_path is not None:
                 review_context["reference_image_path"] = str(reference_path)
             image = primary["image"]
