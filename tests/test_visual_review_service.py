@@ -311,12 +311,14 @@ def test_review_book_fails_closed_when_all_numeric_candidates_were_rejected(tmp_
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     _image(art_dir / "page_001.png")
+    reference = _image(tmp_path / "approved-reference.png")
     manifest = {
         "items": [
             {
                 "page": 1,
                 "filename": "page_001.png",
                 "characters": ["Maya"],
+                "reference_image_path": str(reference),
                 "shot_spec": {"shot_type": "wide"},
                 "attempts": [
                     {"attempt": 1, "path": "/missing/candidate_01.png", "passed": False},
@@ -450,3 +452,35 @@ def test_visual_review_compares_approved_reference_and_generated_page_side_by_si
     assert comparison.getpixel((comparison.width // 4, comparison.height // 2)) == (20, 40, 210)
     assert comparison.getpixel((3 * comparison.width // 4, comparison.height // 2)) == (210, 30, 30)
     assert "LEFT PANEL is the approved character reference" in llm.user_prompt
+
+
+
+def test_review_book_fails_closed_when_approved_reference_image_is_missing(tmp_path):
+    art_dir = tmp_path / "art"
+    art_dir.mkdir()
+    _image(art_dir / "page_001.png")
+    manifest_path = tmp_path / "scene_prompts.json"
+    manifest_path.write_text(
+        json.dumps({
+            "items": [{
+                "page": 1,
+                "filename": "page_001.png",
+                "characters": ["Maya"],
+                "shot_spec": {"shot_type": "wide"},
+            }]
+        }),
+        encoding="utf-8",
+    )
+    llm = _FakeVisionLLM(_valid_payload())
+    result = VisualReviewService(llm=llm).review_book(
+        {"pages": [{"page": 1, "scene": "Maya crosses the bridge"}]},
+        art_dir,
+        scene_manifest=manifest_path,
+    )
+
+    assert result["passed"] is False
+    assert llm.calls == 0
+    assert any(
+        "approved character reference image is missing" in defect
+        for defect in result["failures"][0]["defects"]
+    )
