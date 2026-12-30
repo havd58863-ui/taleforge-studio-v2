@@ -783,8 +783,11 @@ class StudioService:
             }
             if path:
                 try:
+                    safe_image_name = secure_filename(path.name)
+                    if not safe_image_name or safe_image_name != path.name:
+                        raise StudioError("invalid_image_path", "unsafe image filename")
                     quality = QualityService.evaluate_image(
-                        path.name,
+                        safe_image_name,
                         allowed_root=str((project_dir / "art").resolve(strict=True)),
                         page_mm=page_mm,
                         reference_image_path=str(reference) if reference.exists() else None,
@@ -813,8 +816,11 @@ class StudioService:
             }
             if path.exists():
                 try:
+                    safe_image_name = secure_filename(path.name)
+                    if not safe_image_name or safe_image_name != path.name:
+                        raise StudioError("invalid_image_path", "unsafe image filename")
                     quality = QualityService.evaluate_image(
-                        path.name,
+                        safe_image_name,
                         allowed_root=str((project_dir / "art").resolve(strict=True)),
                         page_mm=page_mm,
                         reference_image_path=str(reference) if reference.exists() else None,
