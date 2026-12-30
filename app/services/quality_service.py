@@ -212,19 +212,20 @@ class QualityService:
         """
         if not allowed_root:
             raise ValueError("a trusted root is required for image inspection")
+        safe_filename = secure_filename(image_path) if isinstance(image_path, str) else ""
         if (
-            not isinstance(image_path, str)
-            or secure_filename(image_path) != image_path
-            or not _SAFE_IMAGE_FILENAME.fullmatch(image_path)
+            not safe_filename
+            or safe_filename != image_path
+            or not _SAFE_IMAGE_FILENAME.fullmatch(safe_filename)
         ):
             raise ValueError("image path must be a safe filename inside the trusted root")
         try:
             resolved_root = os.path.realpath(allowed_root)
             if not os.path.isdir(resolved_root):
                 raise FileNotFoundError(resolved_root)
-            # The filename allowlist above prevents absolute paths, separators,
-            # and traversal components. realpath resolves any in-root symlink.
-            resolved_image = os.path.realpath(os.path.join(resolved_root, image_path))
+            # Only the sanitized filename is joined to the configured root.
+            # realpath resolves any in-root symlink before containment is checked.
+            resolved_image = os.path.realpath(os.path.join(resolved_root, safe_filename))
             if not resolved_image.startswith(resolved_root + os.sep):
                 raise ValueError("image path is outside the trusted root")
             if not os.path.isfile(resolved_image):
