@@ -764,7 +764,8 @@ def test_generate_with_quality_uses_distinct_retry_seeds_and_softens_exposure(tm
     engine = _RetryEngine()
     output = tmp_path / "references" / "button" / "full_02.png"
     result = engine.generate_with_quality(
-        {}, str(output), seed=7000, max_retries=2, ip_adapter_scale=0.75
+        {}, str(output), allowed_root=str(output.parent), seed=7000,
+        max_retries=2, ip_adapter_scale=0.75
     )
 
     assert [call["seed"] for call in engine.calls] == [7000, 7001, 7002]
