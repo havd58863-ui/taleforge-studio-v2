@@ -440,7 +440,9 @@ def test_visual_review_compares_approved_reference_and_generated_page_side_by_si
     art_dir = tmp_path / "art"
     art_dir.mkdir()
     generated = _image(art_dir / "page_001.png", color=(210, 30, 30))
-    reference = _image(tmp_path / "approved-luna-reference.png", color=(20, 40, 210))
+    reference_root = tmp_path / "references"
+    reference_root.mkdir(exist_ok=True)
+    reference = _image(reference_root / "approved-luna-reference.png", color=(20, 40, 210))
     manifest = {
         "items": [
             {
