@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from app.services.writer_feedback_service import WriterFeedbackService
+from app.services.storycraft_skill_service import StoryCraftSkillService
 from app.services.story_director_service import (
     TRADE_BACK_MATTER_PAGES,
     TRADE_FRONT_MATTER_PAGES,
@@ -133,6 +134,7 @@ class PictureBookCraftTool:
     ) -> Dict[str, Any]:
         idea = idea or {}
         characters = characters or []
+        skill_context = StoryCraftSkillService().build_writer_context(brief, idea, lessons)
         market = idea.get("market_brief") or {}
         opportunity = idea.get("market_opportunity") or {}
         selected_gap = opportunity.get("selected_gap") or {}
@@ -247,10 +249,12 @@ class PictureBookCraftTool:
             "You are a senior children's picture-book author and editor. "
             "You write read-aloud text that leaves room for the illustrator. "
             "You follow the craft contract exactly, but you invent every sentence yourself."
-        )
+        ) + "\\n\\n" + skill_context["system"]
         user = (
             f"TITLE: {brief.title}\n"
             f"LOGLINE: {brief.logline}\n"
+            f"NARRATIVE FORM: {skill_context['narrative_form']} ({skill_context['narrative_form_source']})\n"
+            f"CREATIVE IDENTITY AND SELECTED CRAFT METHOD:\n{skill_context['user']}\n"
             f"AUDIENCE: {brief.audience} ({brief.age_band})\n"
             f"LANGUAGE: {brief.language}\n"
             f"POV/TENSE: {brief.pov} / {brief.tense}\n"
@@ -305,6 +309,8 @@ class PictureBookCraftTool:
             "hard_word_limit": HARD_WORD_LIMIT,
             "refrain_range": [REFRAIN_MIN, REFRAIN_MAX],
             "publisher_contract": publisher,
+            "narrative_form": skill_context["narrative_form"],
+            "narrative_form_source": skill_context["narrative_form_source"],
         }
 
     def critique_and_guide(self, pages: List[Dict[str, Any]], brief: StoryBrief) -> CraftCritique:
