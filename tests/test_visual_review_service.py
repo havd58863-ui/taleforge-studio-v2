@@ -484,3 +484,21 @@ def test_review_book_fails_closed_when_approved_reference_image_is_missing(tmp_p
         "approved character reference image is missing" in defect
         for defect in result["failures"][0]["defects"]
     )
+
+
+def test_standalone_visual_review_fails_closed_without_reference_image(tmp_path):
+    llm = _FakeVisionLLM(_valid_payload())
+    result = VisualReviewService(llm=llm).review_page(
+        _image(tmp_path / "page.png"),
+        {
+            "page": 1,
+            "scene": "Maya crosses the forest bridge",
+            "expected_characters": ["Maya"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert llm.calls == 0
+    assert any("approved character reference image is required" in defect for defect in result["defects"])
