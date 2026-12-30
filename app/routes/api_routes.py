@@ -235,7 +235,10 @@ def market_analyze():
 @api_bp.route("/series/assess", methods=["POST"])
 def series_assess():
     payload = _payload()
-    idea = payload.get("idea", payload)
+    idea = dict(payload.get("idea", payload))
+    for identity_key in ("account_identity", "creative_identity", "publisher_identity", "narrative_form", "narrative_intent"):
+        if identity_key not in idea and payload.get(identity_key) is not None:
+            idea[identity_key] = payload[identity_key]
     if not idea.get("title"):
         return jsonify({"error": "title_required"}), 400
     market = MarketResearchService().analyze_idea(idea) if payload.get("with_market", True) else None
