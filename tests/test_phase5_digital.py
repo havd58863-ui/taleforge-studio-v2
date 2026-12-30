@@ -87,7 +87,7 @@ def test_epub3_fixed_layout_structure(tmp_path):
     ))
     report = EbookService.last_validation_report
     assert report["passed"], report["errors"]
-    assert report["viewport"] == "width=1200, height=1800"
+    assert report["viewport"] == "width=1200, height=1200"
     assert len(report["spine"]) == structure.page_count + 1
     check = report["epubcheck"]
     if check.get("available"):
@@ -132,7 +132,7 @@ def test_epub3_fixed_layout_structure(tmp_path):
 
         viewports = _xhtml_viewports(archive)
         assert len(set(viewports)) == 1
-        assert viewports[0] == "width=1200, height=1800"
+        assert viewports[0] == "width=1200, height=1200"
 
         image_count = 0
         for name in names:
@@ -231,8 +231,8 @@ def test_screen_pdf_is_rgb_trim_and_fully_embedded(tmp_path):
     try:
         assert document.page_count == len(pages) + 1
         first = document[0]
-        assert abs(first.rect.width - 152.4 / 25.4 * 72) < 0.2
-        assert abs(first.rect.height - 228.6 / 25.4 * 72) < 0.2
+        assert abs(first.rect.width - 215.9 / 25.4 * 72) < 0.2
+        assert abs(first.rect.height - 215.9 / 25.4 * 72) < 0.2
         assert first.rect == first.mediabox
         assert document.metadata["title"] == "Luna and the Lantern Forest"
         assert document.metadata["author"] == "TaleForge Studio"
