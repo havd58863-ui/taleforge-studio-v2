@@ -226,15 +226,15 @@ def test_quality_gate_measures_real_images(tmp_path):
 
     Image.new("RGB", (300, 400), "#FFFFFF").save(blank)
 
-    good = QualityService.evaluate_image(str(sharp))
+    good = QualityService.evaluate_image(str(sharp), allowed_root=str(tmp_path))
     assert good["passed"] is True
     assert good["metrics"]["effective_dpi"] >= 300
 
-    soft = QualityService.evaluate_image(str(blurry))
+    soft = QualityService.evaluate_image(str(blurry), allowed_root=str(tmp_path))
     assert soft["passed"] is False
     assert soft["gate"]["sharpness_ok"] is False
 
-    empty = QualityService.evaluate_image(str(blank))
+    empty = QualityService.evaluate_image(str(blank), allowed_root=str(tmp_path))
     assert empty["passed"] is False
     assert empty["gate"]["resolution_ok"] is False
 

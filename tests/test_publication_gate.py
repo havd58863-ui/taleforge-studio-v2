@@ -11,7 +11,7 @@ from app.services.publication_gate_service import PublicationGateService
 from app.services.quality_service import QualityService
 
 
-def _sharp_image(path: Path, size=(1870, 2770), seed: int = 0) -> None:
+def _sharp_image(path: Path, size=(1871, 2771), seed: int = 0) -> None:
     image = Image.new("RGB", size, (240, 225, 190))
     draw = ImageDraw.Draw(image)
     for index in range(0, size[0], 37):

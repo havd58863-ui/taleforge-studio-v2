@@ -474,6 +474,7 @@ class PublicationGateService:
             try:
                 quality = QualityService.evaluate_image(
                     str(path),
+                    allowed_root=str(Path(art_dir).resolve(strict=True)),
                     page_mm=self._page_mm(path),
                     target_dpi=self.min_dpi,
                     reference_image_path=(

@@ -174,6 +174,7 @@ class CharacterReferenceService:
                         result = self.engine.generate_with_quality(
                             prompt.to_dict(),
                             str(path),
+                            allowed_root=str(char_dir.resolve()),
                             seed=seed,
                             reference_image_path=reference,
                             page_mm=_page_mm(width, height),
@@ -329,6 +330,7 @@ class CharacterReferenceService:
         labeled.save(labeled_path, dpi=(300, 300))
         quality = QualityService.evaluate_image(
             str(sheet_path),
+            allowed_root=str(output.resolve()),
             page_mm=_page_mm(sheet.width, sheet.height),
             target_dpi=300,
             expected_aspect=sheet.width / max(1, sheet.height),

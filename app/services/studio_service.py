@@ -779,6 +779,7 @@ class StudioService:
                 try:
                     quality = QualityService.evaluate_image(
                         str(path),
+                        allowed_root=str((project_dir / "art").resolve(strict=True)),
                         page_mm=page_mm,
                         reference_image_path=str(reference) if reference.exists() else None,
                         reference_required=False,
@@ -808,6 +809,7 @@ class StudioService:
                 try:
                     quality = QualityService.evaluate_image(
                         str(path),
+                        allowed_root=str((project_dir / "art").resolve(strict=True)),
                         page_mm=page_mm,
                         reference_image_path=str(reference) if reference.exists() else None,
                     )

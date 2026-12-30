@@ -814,10 +814,13 @@ class ImageEngineService:
         max_retries: int = 3,
         min_reference_similarity: float = 0.55,
         vision_similarity=None,
+        allowed_root: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Generate, measure, and regenerate on failure (initial attempt + retries)."""
         from app.services.quality_service import QualityService
 
+        if not allowed_root:
+            raise ValueError("a trusted image output root is required")
         steps, cfg_scale = self._sampling(steps, cfg_scale)
         base_seed = seed if seed is not None else random.SystemRandom().randrange(1, 2**31 - 1)
         base_adapter = ip_adapter_scale
@@ -843,6 +846,7 @@ class ImageEngineService:
             result = self.generate(prompt, output_path, **generate_kwargs)
             quality = QualityService.evaluate_image(
                 result.path,
+                allowed_root=allowed_root,
                 page_mm=page_mm,
                 target_dpi=target_dpi,
                 reference_image_path=reference_image_path,

@@ -325,19 +325,19 @@ def test_quality_rejects_low_dpi_wrong_aspect_and_duplicate(tmp_path):
     wrong_aspect = _write_art(tmp_path / "wrong_aspect.png", size=(2700, 2700))
     duplicate = _write_art(tmp_path / "duplicate.png", size=(1800, 2700))
 
-    low_q = QualityService.evaluate_image(low)
+    low_q = QualityService.evaluate_image(low, allowed_root=str(tmp_path))
     assert low_q["gate"]["resolution_ok"] is False
     assert low_q["passed"] is False
 
-    aspect_q = QualityService.evaluate_image(wrong_aspect, page_mm=(152.4, 228.6))
+    aspect_q = QualityService.evaluate_image(wrong_aspect, allowed_root=str(tmp_path), page_mm=(152.4, 228.6))
     assert aspect_q["gate"]["resolution_ok"] is True
     assert aspect_q["gate"]["aspect_ok"] is False
     assert aspect_q["passed"] is False
 
-    first = QualityService.evaluate_image(duplicate)
+    first = QualityService.evaluate_image(duplicate, allowed_root=str(tmp_path))
     assert first["gate"]["duplicate_ok"] is True
     seen = {first["metrics"]["content_hash"]: duplicate}
-    second = QualityService.evaluate_image(duplicate, seen_hashes=seen)
+    second = QualityService.evaluate_image(duplicate, allowed_root=str(tmp_path), seen_hashes=seen)
     assert second["gate"]["duplicate_ok"] is False
     assert second["metrics"]["duplicate_of"] == duplicate
     assert second["passed"] is False
@@ -355,19 +355,20 @@ def test_quality_measures_reference_similarity_and_accepts_vision_hook(tmp_path)
     aspect = 1871 / 2771
 
     matching = QualityService.evaluate_image(
-        same, reference_image_path=reference, expected_aspect=aspect, reference_required=True
+        same, allowed_root=str(tmp_path), reference_image_path=reference, expected_aspect=aspect, reference_required=True
     )
     assert matching["gate"]["reference_ok"] is True
     assert matching["score"]["character_consistency"] > 80
 
     drifted = QualityService.evaluate_image(
-        different, reference_image_path=reference, expected_aspect=aspect, reference_required=True
+        different, allowed_root=str(tmp_path), reference_image_path=reference, expected_aspect=aspect, reference_required=True
     )
     assert drifted["gate"]["reference_ok"] is False
     assert drifted["passed"] is False
 
     judged = QualityService.evaluate_image(
         different,
+        allowed_root=str(tmp_path),
         reference_image_path=reference,
         expected_aspect=aspect,
         reference_required=True,

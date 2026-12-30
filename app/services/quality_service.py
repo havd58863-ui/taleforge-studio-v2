@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Union
@@ -203,17 +204,23 @@ class QualityService:
         against that root here as well as at the HTTP boundary. This keeps the
         file-opening service safe even if a future caller forgets route validation.
         """
+        if not allowed_root:
+            raise ValueError("a trusted root is required for image inspection")
         try:
-            resolved_image = Path(image_path).resolve(strict=True)
-            if allowed_root is not None:
-                resolved_root = Path(allowed_root).resolve(strict=True)
-                if not resolved_root.is_dir() or not resolved_image.is_relative_to(resolved_root):
-                    raise ValueError("image path is outside the allowed storage root")
-            if not resolved_image.is_file():
-                raise FileNotFoundError(str(resolved_image))
+            # Resolve symlinks before checking containment. The path-injection
+            # guard uses the normalized image path and a separator-bounded root.
+            resolved_root = os.path.realpath(allowed_root)
+            resolved_image = os.path.realpath(image_path)
+            root_prefix = os.path.join(resolved_root, "")
+            if not os.path.isdir(resolved_root):
+                raise FileNotFoundError(resolved_root)
+            if not resolved_image.startswith(root_prefix):
+                raise ValueError("image path is outside the trusted root")
+            if not os.path.isfile(resolved_image):
+                raise FileNotFoundError(resolved_image)
         except (OSError, RuntimeError) as exc:
             raise FileNotFoundError(image_path) from exc
-        image_path = str(resolved_image)
+        image_path = resolved_image
 
         metrics = QualityService.analyze_image(image_path, page_mm)
         hashes = QualityService._hashes(image_path)
