@@ -94,10 +94,6 @@ class VisualReviewService:
         if not raw:
             return None
         candidate = Path(raw).expanduser()
-        choices = [candidate] if candidate.is_absolute() else [
-            Path.cwd() / candidate,
-            *(([art_root.parent / candidate, art_root / candidate]) if art_root else []),
-        ]
         root = None
         if allowed_root is not None:
             try:
@@ -106,6 +102,14 @@ class VisualReviewService:
                     return None
             except (OSError, RuntimeError):
                 return None
+        if candidate.is_absolute():
+            choices = [candidate]
+        else:
+            choices = [
+                *(([root / candidate]) if root is not None else []),
+                Path.cwd() / candidate,
+                *(([art_root.parent / candidate, art_root / candidate]) if art_root else []),
+            ]
         for choice in choices:
             try:
                 resolved = choice.resolve(strict=True)
