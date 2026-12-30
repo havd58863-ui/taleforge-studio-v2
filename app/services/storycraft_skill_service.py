@@ -348,11 +348,23 @@ class StoryCraftSkillService:
             "homecoming": "homecoming_belonging",
         }
         requested = aliases.get(raw, raw)
-        if requested in FORM_GUIDANCE:
+        recent = cls._recent_form_ids(recent_forms)[:3]
+        requested_source = str(idea.get("narrative_form_source", "") or "").strip().lower()
+        explicitly_selected = (
+            idea.get("narrative_form_explicit") is True
+            or requested_source in {"user", "explicit", "manual"}
+        )
+        if requested in FORM_GUIDANCE and explicitly_selected:
             return {
                 "form": requested,
                 "source": "user",
                 "rationale": "Explicit story-form choice preserved.",
+            }
+        if requested in FORM_GUIDANCE and requested not in recent:
+            return {
+                "form": requested,
+                "source": "adaptive",
+                "rationale": "The generated concept's suggested form fits and does not repeat recent catalogue forms.",
             }
 
         parts = [
@@ -373,7 +385,6 @@ class StoryCraftSkillService:
             genre = str(idea.get("genre", "") or "").strip().lower()
             best = GENRE_DEFAULTS.get(genre, "wonder_discovery")
 
-        recent = cls._recent_form_ids(recent_forms)[:3]
         if best in recent:
             alternatives = [
                 form for form in ranked
