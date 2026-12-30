@@ -238,6 +238,8 @@ class IdeaService:
             "emotional_core": str(payload.get("emotional_core", "courage and belonging") or ""),
             "lesson_value": str(payload.get("lesson_value", "kindness grows when it is shared") or ""),
             "genre": str(payload.get("genre", "fantasy") or "fantasy"),
+            "narrative_form": str(payload.get("narrative_form", "") or "").strip(),
+            "narrative_intent": str(payload.get("narrative_intent", "") or "").strip(),
             "refrain": str(payload.get("refrain", "") or "").strip(),
             "central_object": str(payload.get("central_object", "") or "").strip(),
             "age_min": int(payload.get("age_min", age_min) or age_min),
@@ -286,6 +288,8 @@ class IdeaService:
             "emotional_core": "one or two emotional truths",
             "lesson_value": "shown through action, never stated as a moral",
             "genre": "fantasy | adventure | family | nature | friendship",
+            "narrative_form": "mystery_reveal | memory_nostalgia | wonder_discovery | quest_adventure | relationship_bond | quiet_accumulation | comic_misdirection | folktale_cycle | nature_observation | homecoming_belonging",
+            "narrative_intent": "optional story-specific way of unfolding; do not force a conventional plot",
             "refrain": "a fresh read-aloud line, not used in any previous book",
             "central_object": "one concrete object the child carries, uses or loses",
             "age_min": age_min,
@@ -336,12 +340,19 @@ class IdeaService:
         for item in (lessons or {}).get("page_turn_patterns") or []:
             if isinstance(item, dict) and item.get("pattern"):
                 lesson_lines.append(f"page-turn pattern that worked: {item['pattern']}")
+        recent_forms = [str(value) for value in (lessons or {}).get("recent_narrative_forms") or [] if value]
+        if recent_forms:
+            lesson_lines.append(
+                "recent narrative forms to vary away from when the premise allows: "
+                + ", ".join(recent_forms)
+            )
         last_error = ""
         for attempt in range(1, attempts + 1):
             user = (
                 f"Create {candidate_count} genuinely different picture-book ideas from this market opportunity. "
-                "They must not share a premise, central object, companion or title word with each other. "
-                "Do not reuse any forbidden title, character, niche or refrain. Do not make a sequel. "
+                "They must not share a premise, central object, companion, title word, or narrative engine with each other. "
+                "Vary the narrative form and information pattern across candidates when each form fits its idea. "
+                "Do not reuse any forbidden title, character, niche, refrain, or recent narrative form unless the premise requires it. Do not make a sequel. "
                 "Occupy the SELECTED GAP and make the child's want concrete on page one. "
                 "Every candidate must include at least two named characters, each with a concrete "
                 "visual_summary, consistency_token and pronouns; the protagonist is a child and the second is a companion. "
