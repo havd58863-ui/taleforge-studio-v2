@@ -9,6 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 import requests
+from PIL import Image
+
+from app.services.quality_service import QualityService
 from defusedxml import ElementTree as SafeET
 
 from app.services.ebook_service import _parse_xml
@@ -22,6 +25,33 @@ from app.services.image_engine_service import _lora_load_kwargs
 from scripts.verify_upload import remote_files
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+
+def test_quality_image_requires_a_trusted_root_before_file_access(tmp_path):
+    image_path = tmp_path / "input.png"
+    Image.new("RGB", (512, 512), "white").save(image_path)
+
+    with pytest.raises(ValueError, match="trusted root"):
+        QualityService.evaluate_image(str(image_path))
+
+
+def test_quality_image_rejects_symlink_escape_from_allowed_root(tmp_path):
+    allowed_root = tmp_path / "allowed"
+    allowed_root.mkdir()
+    outside_image = tmp_path / "outside.png"
+    Image.new("RGB", (512, 512), "white").save(outside_image)
+    escape = allowed_root / "escape.png"
+    try:
+        escape.symlink_to(outside_image)
+    except (NotImplementedError, OSError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    with pytest.raises(ValueError, match="outside the trusted root"):
+        QualityService.evaluate_image(
+            str(escape),
+            allowed_root=str(allowed_root),
+        )
 
 
 class _Response:
