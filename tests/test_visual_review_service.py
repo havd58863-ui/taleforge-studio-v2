@@ -32,6 +32,7 @@ class _FakeVisionLLM:
 def _valid_payload(**overrides):
     payload = {
         "passed": True,
+        "severity": "none",
         "identity_match": True,
         "anatomy_ok": True,
         "clothing_ok": True,
@@ -363,3 +364,42 @@ def test_visual_review_rejects_critical_content_on_spread_center_fold(tmp_path):
 
     assert result["passed"] is False
     assert any("gutter_clear" in defect for defect in result["defects"])
+
+
+
+def test_visual_review_rejects_major_or_critical_defects_even_if_model_claims_passed(tmp_path):
+    payload = _valid_payload(
+        severity="critical",
+        defects=["extra fingers on the main character"],
+    )
+    result = VisualReviewService(llm=_FakeVisionLLM(payload)).review_page(
+        _image(tmp_path / "page.png"),
+        {
+            "page": 1,
+            "scene": "Maya and Noor cross the forest bridge",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert any("critical visual severity" in defect for defect in result["defects"])
+
+
+def test_visual_review_rejects_missing_or_unknown_severity(tmp_path):
+    payload = _valid_payload()
+    payload.pop("severity")
+    result = VisualReviewService(llm=_FakeVisionLLM(payload)).review_page(
+        _image(tmp_path / "page.png"),
+        {
+            "page": 1,
+            "scene": "Maya and Noor cross the forest bridge",
+            "expected_characters": ["Maya", "Noor"],
+            "shot_spec": {"shot_type": "wide", "subject_scale_target": 0.18},
+        },
+        prompt={"positive": "storybook forest bridge"},
+    )
+
+    assert result["passed"] is False
+    assert any("severity" in defect for defect in result["defects"])
