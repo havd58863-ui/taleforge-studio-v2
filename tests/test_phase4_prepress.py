@@ -54,7 +54,7 @@ def _structure(direction: str = "ltr"):
 
 
 def test_spread_canvas_geometry_uses_both_outer_bleeds():
-    layout = PageLayoutService.build_spread_canvas_layout()
+    layout = PageLayoutService.build_spread_canvas_layout(trim_size="US_6_X_9")
     assert layout.page_box_mm == pytest.approx((311.15, 234.95), abs=0.01)
     assert layout.trim_box_mm == pytest.approx((KDP_BLEED_MM, KDP_BLEED_MM, 311.15 - KDP_BLEED_MM, 231.775), abs=0.01)
     assert layout.bleed_edges_mm == pytest.approx(
@@ -64,13 +64,13 @@ def test_spread_canvas_geometry_uses_both_outer_bleeds():
 
 
 def test_cover_geometry_barcode_side_and_spine_policy():
-    spec = PageLayoutService.build_cover_layout(page_count=32, barcode_side="right", bleed_mm=KDP_BLEED_MM)
+    spec = PageLayoutService.build_cover_layout(trim_size="US_6_X_9", page_count=32, barcode_side="right", bleed_mm=KDP_BLEED_MM)
     assert spec.wrap_width_mm == pytest.approx(2 * (KDP_BLEED_MM + 152.4) + 32 * 0.0572, abs=0.01)
     assert spec.barcode_side == "right"
     assert spec.barcode.x_mm > spec.back.x_mm + spec.back.width_mm / 2
     assert not spec.spine_text_allowed
 
-    mirrored = PageLayoutService.build_cover_layout(page_count=32, barcode_side="left", bleed_mm=KDP_BLEED_MM)
+    mirrored = PageLayoutService.build_cover_layout(trim_size="US_6_X_9", page_count=32, barcode_side="left", bleed_mm=KDP_BLEED_MM)
     assert mirrored.barcode.x_mm == pytest.approx(spec.back.x_mm + 6.35)
 
 
@@ -92,6 +92,7 @@ def test_interior_pdfx_boxes_and_preflight(tmp_path):
         [page.to_dict() for page in structure.pages],
         output_name="interior.pdf",
         title=structure.title,
+        trim_size="US_6_X_9",
         prepress=PrepressService(strict=False),
     )
 
