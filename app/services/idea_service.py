@@ -235,8 +235,8 @@ class IdeaService:
             "setting": setting,
             "world": world,
             "central_conflict": conflict,
-            "emotional_core": str(payload.get("emotional_core", "courage and belonging") or ""),
-            "lesson_value": str(payload.get("lesson_value", "kindness grows when it is shared") or ""),
+            "emotional_core": str(payload.get("emotional_core", "") or ""),
+            "lesson_value": str(payload.get("lesson_value", "") or ""),
             "genre": str(payload.get("genre", "fantasy") or "fantasy"),
             "narrative_form": str(payload.get("narrative_form", "") or "").strip(),
             "narrative_form_source": "generated" if str(payload.get("narrative_form", "") or "").strip() else "auto",
@@ -285,9 +285,9 @@ class IdeaService:
             "premise": "one sentence with a child protagonist and a concrete want",
             "setting": "specific place and time",
             "world": "one visual rule that can generate a series",
-            "central_conflict": "the child must choose something difficult",
-            "emotional_core": "one or two emotional truths",
-            "lesson_value": "shown through action, never stated as a moral",
+            "central_conflict": "the story's specific tension, unanswered question, desire, relationship strain, or pattern; it need not involve danger or a moral choice",
+            "emotional_core": "the emotional truth or feeling that makes this particular story matter",
+            "lesson_value": "optional; only if the story naturally embodies a value, and never as a forced moral",
             "genre": "fantasy | adventure | family | nature | friendship",
             "narrative_form": "mystery_reveal | memory_nostalgia | wonder_discovery | quest_adventure | relationship_bond | quiet_accumulation | comic_misdirection | folktale_cycle | nature_observation | homecoming_belonging",
             "narrative_intent": "optional story-specific way of unfolding; do not force a conventional plot",
@@ -354,7 +354,8 @@ class IdeaService:
                 "They must not share a premise, central object, companion, title word, or narrative engine with each other. "
                 "Vary the narrative form and information pattern across candidates when each form fits its idea. "
                 "Do not reuse any forbidden title, character, niche, refrain, or recent narrative form unless the premise requires it. Do not make a sequel. "
-                "Occupy the SELECTED GAP and make the child's want concrete on page one. "
+                "Occupy the SELECTED GAP and establish a specific reader-facing question, desire, relationship, "
+                "or pattern early; not every story needs a danger or a difficult moral choice. "
                 "Every candidate must include at least two named characters, each with a concrete "
                 "visual_summary, consistency_token and pronouns; the protagonist is a child and the second is a companion. "
                 "Pronouns must match the character and stay fixed across every page.\n\n"
