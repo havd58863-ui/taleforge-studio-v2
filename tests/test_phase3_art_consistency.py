@@ -423,36 +423,43 @@ class _FakeEngine(ImageEngineService):
 
     def generate(self, prompt, output_path, seed=None, **kwargs):
         path = Path(output_path)
+        logical_name = (
+            path.parent.parent.name
+            if path.parent.name.startswith("seed_")
+            else path.stem
+        )
         self.calls.append({
             "path": str(path),
+            "logical_name": logical_name,
             "seed": seed,
             "reference": kwargs.get("reference_image_path"),
         })
-        if path.name == "reference_sheet.png":
+        width = int(prompt.get("width_px") or 1871)
+        height = int(prompt.get("height_px") or 2771)
+        if logical_name == "reference_sheet":
             _write_art(path, size=(2048, 2048), offset=0)
-        elif path.name == "page_001.png" and not self.failed_first_scene:
+        elif logical_name == "page_001" and not self.failed_first_scene:
             self.failed_first_scene = True
             _write_art(path, size=(300, 400), offset=4)
-        elif path.name.startswith("page_"):
-            _write_art(path, size=(1871, 2771), offset=int(path.stem.split("_")[-1]))
-        elif path.name == "cover_wrap.png":
-            size = ImageEngineService.cover_wrap_px("US_6_X_9", 32)
+        elif logical_name.startswith("page_"):
+            _write_art(path, size=(width, height), offset=int(logical_name.split("_")[-1]))
+        elif logical_name == "cover_wrap":
             reference = kwargs.get("reference_image_path")
             if reference and Path(reference).exists():
                 with Image.open(reference) as source:
-                    source.convert("RGB").resize(size, Image.Resampling.LANCZOS).save(path)
+                    source.convert("RGB").resize((width, height), Image.Resampling.LANCZOS).save(path)
             else:
-                _write_art(path, size=size, offset=20)
-        elif path.name.startswith("cover_"):
-            _write_art(path, size=(1838, 2775), offset=20 if "front" in path.name else 21)
+                _write_art(path, size=(width, height), offset=20)
+        elif logical_name.startswith("cover_"):
+            _write_art(path, size=(width, height), offset=20 if "front" in logical_name else 21)
         else:
-            _write_art(path, size=(1871, 2771), offset=99)
+            _write_art(path, size=(width, height), offset=99)
         return GenerationResult(
             path=str(path),
             provider="fake",
             model="fake-model",
-            width=1,
-            height=1,
+            width=width,
+            height=height,
             seed=seed,
             elapsed_s=0.0,
             meta={},
@@ -471,7 +478,7 @@ def test_pipeline_generates_reference_sheet_first_and_retries_failed_scene(tmp_p
     )
 
     assert result["generated"] is True
-    assert engine.calls[0]["path"].endswith("reference_sheet.png")
+    assert engine.calls[0]["logical_name"] == "reference_sheet"
     reference_path = result["reference_sheet"]["path"]
     assert Path(reference_path).exists()
 
@@ -482,7 +489,7 @@ def test_pipeline_generates_reference_sheet_first_and_retries_failed_scene(tmp_p
     assert first_scene["spec"]["reference_image_path"] == reference_path
     assert first_scene["spec"]["seed"] == 1001
 
-    scene_calls = [call for call in engine.calls if Path(call["path"]).name.startswith("page_")]
+    scene_calls = [call for call in engine.calls if call["logical_name"].startswith("page_")]
     assert scene_calls
     assert all(call["reference"] == reference_path for call in scene_calls)
     assert set(result["covers"]) >= {"wrap", "front", "back"}
