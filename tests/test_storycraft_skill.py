@@ -1,4 +1,3 @@
-from app.services.diversity_registry_service import DiversityRegistryService
 from app.services.idea_service import IdeaService
 from app.services.picture_book_craft_tool import PictureBookCraftTool
 from app.services.production_lessons_service import ProductionLessonsService
