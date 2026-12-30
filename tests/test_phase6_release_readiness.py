@@ -38,6 +38,10 @@ def test_full_auto_workflow_is_manual_and_waits_for_publication_result():
     assert "timeout-minutes: 360" in full_auto
     assert "--timeout 19800" in full_auto
     assert "KAGGLE_API_TOKEN" in full_auto
+    assert "KAGGLE_KEY" in full_auto
+    assert "KAGGLE_API_TOKEN:-" in full_auto
+    assert "KAGGLE_USERNAME:-" in full_auto
+    assert "KAGGLE_KEY:-" in full_auto
     assert "HF_TOKEN" in full_auto
     assert "--job full-auto" in full_auto
     assert "Upload redacted Kaggle status" in full_auto

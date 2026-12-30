@@ -42,6 +42,7 @@ jobs:
     env:
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
       TALEFORGE_OLLAMA_SHELF_DATASET: ${{ secrets.TALEFORGE_OLLAMA_SHELF_DATASET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_REPO_ID: ${{ secrets.HF_REPO_ID || 'auto' }}
@@ -69,7 +70,10 @@ jobs:
 
       - name: Validate required secrets
         run: |
-          test -n "${KAGGLE_API_TOKEN:-}" || { echo "::error::KAGGLE_API_TOKEN with write permission is required"; exit 1; }
+          if [ -z "${KAGGLE_API_TOKEN:-}" ] && { [ -z "${KAGGLE_USERNAME:-}" ] || [ -z "${KAGGLE_KEY:-}" ]; }; then
+            echo "::error::Set KAGGLE_API_TOKEN or both KAGGLE_USERNAME and KAGGLE_KEY with write permission"
+            exit 1
+          fi
           test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN with write permission for private datasets is required"; exit 1; }
           if [ "${TALEFORGE_KAGGLE_DEMO:-false}" != "true" ] && [ -z "${TALEFORGE_OLLAMA_SHELF_DATASET:-}" ]; then
             echo "::error::TALEFORGE_OLLAMA_SHELF_DATASET is required for scene probes and production runs"
