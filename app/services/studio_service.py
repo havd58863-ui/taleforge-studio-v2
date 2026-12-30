@@ -92,14 +92,20 @@ class StudioService:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _project_dir(self, project_id: str) -> Path:
-        if not SAFE_PROJECT.fullmatch(project_id or ""):
+        safe_project_id = secure_filename(project_id or "")
+        if (
+            not safe_project_id
+            or safe_project_id != project_id
+            or not SAFE_PROJECT.fullmatch(safe_project_id)
+        ):
             raise StudioError("invalid_project", "invalid project id")
-        target = (self.root / project_id).resolve()
-        if target.parent != self.root.resolve():
+        root = os.path.realpath(self.root)
+        target = os.path.realpath(os.path.join(root, safe_project_id))
+        if not target.startswith(root + os.sep):
             raise StudioError("invalid_project", "project escapes the studio folder")
-        if not target.exists():
+        if not os.path.isdir(target):
             raise StudioError("project_not_found", "project not found", 404)
-        return target
+        return Path(target)
 
     def _public_project(self, project_dir: Path) -> Dict[str, Any]:
         meta_path = project_dir / PROJECT_FILE

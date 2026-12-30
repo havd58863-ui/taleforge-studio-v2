@@ -9,6 +9,7 @@ from PIL import Image
 
 from app import create_app
 from app.config import ProductionConfig, TestingConfig
+from app.services.studio_service import StudioService, StudioError
 
 
 @pytest.fixture()
@@ -198,6 +199,22 @@ def test_background_job_is_sequential_and_persisted(client, app):
     assert Path(app.config["STUDIO_JOB_DIR"], f"{job['id']}.json").exists()
     listing = client.get(f"/api/studio/projects/{project_id}/jobs").get_json()["items"]
     assert any(item["id"] == job["id"] for item in listing)
+
+
+def test_studio_project_directory_rejects_symlink_escape(tmp_path):
+    root = tmp_path / "studio"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = root / "escape"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (NotImplementedError, OSError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    service = StudioService(root=str(root))
+    with pytest.raises(StudioError, match="project escapes"):
+        service._project_dir("escape")
 
 
 def test_downloads_are_scoped_to_project(client):
