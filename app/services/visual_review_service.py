@@ -155,6 +155,19 @@ class VisualReviewService:
         expected_characters = self._character_names(
             page.get("expected_characters") or page.get("characters")
         )
+        reference_value = page.get("reference_image_path")
+        reference_path = self._reference_path(reference_value)
+        if reference_value and reference_path is None:
+            raise FileNotFoundError(f"approved reference image not found: {reference_value}")
+        image_layout_instruction = (
+            "IMAGE INPUT LAYOUT: LEFT PANEL is the approved character reference; "
+            "RIGHT PANEL is the generated story page. Compare the visible face, hair, "
+            "age, body proportions, signature features, clothing, props, palette and "
+            "illustration style directly between the two panels. Do not infer identity "
+            "from text alone."
+            if reference_path
+            else "No approved reference image was supplied; do not claim direct visual identity verification."
+        )
         user = (
             f"PAGE: {page.get('page')}\n"
             f"TEXT: {page.get('text', '')}\n"
@@ -165,11 +178,7 @@ class VisualReviewService:
             f"BINDING GUTTER: {page.get('gutter_side') or 'not applicable'}\n"
             f"APPROVED REFERENCE: {page.get('reference_image_path') or 'not supplied'}\n"
             f"ART DIRECTION: {json.dumps(prompt, ensure_ascii=False)[:1800]}\n"
-            "IMAGE INPUT LAYOUT: LEFT PANEL is the approved character reference; "
-            "RIGHT PANEL is the generated story page. Compare the visible face, hair, "
-            "age, body proportions, signature features, clothing, props, palette and "
-            "illustration style directly between the two panels. Do not infer identity "
-            "from text alone.\n"
+            f"{image_layout_instruction}\n"
             f"REQUIRED JSON SCHEMA: {json.dumps(REVIEW_SCHEMA, ensure_ascii=False)}\n"
             "Mark passed=false for identity drift, extra fingers, broken anatomy, "
             "wrong clothing, a missing story action, or a cluttered text quadrant. "
@@ -540,7 +549,8 @@ class VisualReviewService:
                     "candidate_count_reviewed": 0,
                     "reference_image": None,
                 }
-            for candidate in candidate_entries if reference_path is not None else []:
+            review_candidates = candidate_entries if reference_path is not None else []
+            for candidate in review_candidates:
                 candidate_path = candidate["path"]
                 try:
                     candidate_review = self.review_page(candidate_path, review_context, prompt)
@@ -590,6 +600,7 @@ class VisualReviewService:
                     "expected_character_count": len(cast),
                 }
             group_review["image"] = str(image)
+            group_review["reference_image"] = str(reference_path) if reference_path else None
             group_review["reviewed_candidate"] = (
                 str(candidate_reviews[-1]["path"]) if candidate_reviews else ""
             )
