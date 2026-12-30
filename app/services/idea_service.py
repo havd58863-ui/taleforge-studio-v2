@@ -239,6 +239,7 @@ class IdeaService:
             "lesson_value": str(payload.get("lesson_value", "kindness grows when it is shared") or ""),
             "genre": str(payload.get("genre", "fantasy") or "fantasy"),
             "narrative_form": str(payload.get("narrative_form", "") or "").strip(),
+            "narrative_form_source": "generated" if str(payload.get("narrative_form", "") or "").strip() else "auto",
             "narrative_intent": str(payload.get("narrative_intent", "") or "").strip(),
             "refrain": str(payload.get("refrain", "") or "").strip(),
             "central_object": str(payload.get("central_object", "") or "").strip(),
@@ -426,6 +427,7 @@ class IdeaService:
                 candidates.append(idea)
             if candidates:
                 best = max(candidates, key=lambda candidate: candidate.get("diversity_score", 0))
+                best["recent_narrative_forms"] = recent_forms
                 best["idea_generation"] = {
                     "model": getattr(llm, "model", None),
                     "attempt": attempt,
