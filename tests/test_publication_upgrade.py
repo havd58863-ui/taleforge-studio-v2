@@ -43,6 +43,7 @@ def test_cover_is_one_seamless_wrap_with_no_barcode_box(tmp_path):
         author="TaleForge Studio",
         back_blurb="A gentle story about listening to the smallest sound.",
         page_count=32,
+        trim_size="US_6_X_9",
         wrap_image=str(wrap),
         barcode_mode="kdp_blank",
     )
