@@ -705,13 +705,13 @@ def test_kernel_rejects_scene_probe_image_changed_after_human_approval(tmp_path)
 
 
 def test_secrets_dataset_defaults_to_resolved_kaggle_account():
-    assert runner._resolve_secrets_dataset("", "verified-owner") == (
+    assert runner._resolve_secrets_dataset("auto", "verified-owner") == (
         "verified-owner/taleforge-secrets"
     )
     assert runner._resolve_secrets_dataset(
         "another-owner/private-secrets", "verified-owner"
     ) == "another-owner/private-secrets"
-    assert runner._resolve_secrets_dataset("", "") == ""
+    assert runner._resolve_secrets_dataset("auto", "") == ""
 
 
 def test_runner_and_full_auto_kernel_reject_windows_style_archive_traversal(tmp_path):
