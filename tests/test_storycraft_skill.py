@@ -1,3 +1,4 @@
+from pathlib import Path
 from app.services.idea_service import IdeaService
 from app.services.picture_book_craft_tool import PictureBookCraftTool
 from app.services.production_lessons_service import ProductionLessonsService
@@ -174,3 +175,17 @@ def test_configured_account_identity_is_a_fallback_and_request_identity_wins(tmp
     )
     assert request_identity["name"] == "One-off imprint"
     assert request_identity["voice"] == "comic and brisk"
+
+def test_deployment_inventory_requires_all_runtime_author_references():
+    root = Path(__file__).resolve().parents[1]
+    required = (
+        ".agents/skills/taleforge-literary-author/references/identity-and-variety.md",
+        ".agents/skills/taleforge-literary-author/references/narrative-forms.md",
+        ".agents/skills/taleforge-literary-author/references/mystery-memory-emotion.md",
+        ".agents/skills/taleforge-literary-author/references/picture-book-craft.md",
+        ".agents/skills/taleforge-literary-author/references/revision-and-quality.md",
+    )
+    inventory = (root / "scripts" / "verify_upload.py").read_text(encoding="utf-8")
+    for relative_path in required:
+        assert (root / relative_path).is_file()
+        assert f'"{relative_path}"' in inventory
