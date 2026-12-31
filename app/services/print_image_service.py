@@ -25,7 +25,6 @@ from app.services.page_layout_service import PageLayoutSpec
 from app.services.quality_service import QualityService
 from app.services.storage_paths import (
     AllowedRoots,
-    PathNotAllowed,
     authorize_existing,
     authorize_output,
     normalize_allowed_roots,

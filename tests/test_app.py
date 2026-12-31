@@ -800,7 +800,9 @@ def test_print_gate_measures_the_page_it_wrote(tmp_path):
     layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
     output = tmp_path / "out.png"
 
-    result = PrintImageService().prepare(str(source), layout, str(output))
+    result = PrintImageService().prepare(
+        str(source), layout, str(output), allowed_root=str(tmp_path)
+    )
 
     assert result["output"] == str(output)
     assert result["metrics"]["image_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
