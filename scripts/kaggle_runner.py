@@ -465,14 +465,39 @@ def _prepare_kernel(
     return stage, metadata["id"]
 
 
+_TRANSIENT_STATUS_MARKERS = (
+    "429", "500", "502", "503", "504",
+    "TIMED OUT", "TIMEOUT", "CONNECTION", "TEMPORARY FAILURE",
+    "COULD NOT RESOLVE", "SERVICE UNAVAILABLE", "RATE LIMIT",
+)
+
+
 def _wait_for_kernel(env: Dict[str, str], kernel_id: str, timeout: int, poll: int) -> None:
+    """Poll until the kernel finishes, tolerating transport blips.
+
+    A status line that reports a 5xx, a timeout or a dropped connection says
+    nothing about the kernel, so it must not end the wait: a GPU run costs
+    minutes and a single flaky poll would throw the result away. A real kernel
+    failure, or too many transport failures in a row, still stops the wait.
+    """
     kaggle = _kaggle_bin()
     deadline = time.time() + timeout
+    transport_failures = 0
     while time.time() < deadline:
         result = _run([kaggle, "kernels", "status", kernel_id], env, check=False)
         text = f"{result.stdout}\n{result.stderr}".upper()
         if "COMPLETE" in text:
             return
+        if any(marker in text for marker in _TRANSIENT_STATUS_MARKERS):
+            transport_failures += 1
+            if transport_failures >= 5:
+                raise RuntimeError(
+                    f"Kaggle API unreachable while polling kernel {kernel_id} "
+                    f"({transport_failures} consecutive transport failures)"
+                )
+            time.sleep(min(poll * transport_failures, 60))
+            continue
+        transport_failures = 0
         if "ERROR" in text or "CANCEL" in text or "FAILED" in text:
             raise RuntimeError(f"Kaggle kernel {kernel_id} did not complete successfully")
         time.sleep(poll)

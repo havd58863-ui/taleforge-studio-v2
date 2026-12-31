@@ -7,6 +7,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from app.services.kaggle_service import KaggleService
 from app.services.market_data_service import MarketDataService
 
@@ -702,3 +704,150 @@ def test_kernel_rejects_scene_probe_image_changed_after_human_approval(tmp_path)
         assert "scene" in str(exc).lower() or "image" in str(exc).lower()
     else:
         raise AssertionError("changed probe images must invalidate human approval")
+
+
+# --- transport behaviour while polling -------------------------------------
+
+class _Completed:
+    def __init__(self, stdout: str = "", stderr: str = "", returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.stderr = stderr
+        self.returncode = returncode
+
+
+def _status_script(monkeypatch, outputs):
+    """Feed _wait_for_kernel a fixed sequence of status lines."""
+    seen = {"calls": 0}
+
+    def fake_run(command, env=None, check=True):
+        index = min(seen["calls"], len(outputs) - 1)
+        seen["calls"] += 1
+        return _Completed(stdout=outputs[index])
+
+    monkeypatch.setattr(runner, "_run", fake_run)
+    monkeypatch.setattr(runner, "_kaggle_bin", lambda: "kaggle")
+    monkeypatch.setattr(runner.time, "sleep", lambda _seconds: None)
+    return seen
+
+
+def test_a_transient_status_error_does_not_abandon_a_running_kernel(monkeypatch):
+    seen = _status_script(monkeypatch, [
+        "503 Service Unavailable",
+        "429 Too Many Requests",
+        "KernelWorkerStatus.RUNNING",
+        "KernelWorkerStatus.COMPLETE",
+    ])
+
+    runner._wait_for_kernel({}, "user/book", timeout=600, poll=1)
+
+    assert seen["calls"] == 4
+
+
+def test_persistent_transport_failures_stop_the_wait(monkeypatch):
+    _status_script(monkeypatch, ["503 Service Unavailable"])
+
+    with pytest.raises(RuntimeError, match="unreachable"):
+        runner._wait_for_kernel({}, "user/book", timeout=600, poll=1)
+
+
+def test_a_kernel_error_stops_the_wait_immediately(monkeypatch):
+    seen = _status_script(monkeypatch, ["KernelWorkerStatus.ERROR"])
+
+    with pytest.raises(RuntimeError, match="did not complete successfully"):
+        runner._wait_for_kernel({}, "user/book", timeout=600, poll=1)
+    assert seen["calls"] == 1
+
+
+def test_a_cancelled_kernel_stops_the_wait(monkeypatch):
+    _status_script(monkeypatch, ["KernelWorkerStatus.CANCEL_ACKNOWLEDGED"])
+
+    with pytest.raises(RuntimeError):
+        runner._wait_for_kernel({}, "user/book", timeout=600, poll=1)
+
+
+def test_the_wait_times_out(monkeypatch):
+    _status_script(monkeypatch, ["KernelWorkerStatus.RUNNING"])
+    clock = {"now": 0.0}
+    monkeypatch.setattr(runner.time, "time", lambda: clock["now"])
+
+    def tick(_seconds):
+        clock["now"] += 300
+
+    monkeypatch.setattr(runner.time, "sleep", tick)
+
+    with pytest.raises(TimeoutError):
+        runner._wait_for_kernel({}, "user/book", timeout=900, poll=1)
+
+
+# --- the per-run kernel config --------------------------------------------
+
+def _stage(tmp_path, **kwargs):
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    (job_dir / "main.py").write_text(
+        "JOB_CONFIG = None  # the runner replaces this literal with the per-run config\n",
+        encoding="utf-8",
+    )
+    (job_dir / "kernel-metadata.json").write_text(
+        json.dumps({"id": "user/book", "title": "t", "code_file": "main.py", "language": "python"}),
+        encoding="utf-8",
+    )
+    stage, kernel_id = runner._prepare_kernel(
+        tmp_path / "work", job_dir, "user", "user/code", "user/secrets", True, **kwargs
+    )
+    return stage, kernel_id
+
+
+def test_job_config_for_a_publication_run_carries_the_approval(tmp_path, monkeypatch):
+    monkeypatch.delenv("TALEFORGE_KAGGLE_DEMO", raising=False)
+    fingerprint = "a" * 64
+    stage, _ = _stage(
+        tmp_path,
+        approved_reference_fingerprint=fingerprint,
+        approved_reference_dataset="user/refs",
+    )
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+
+    assert config["demo"] is False
+    assert config["story_only"] is False
+    assert config["scene_probe"] is False
+    assert config["approved_reference_fingerprint"] == fingerprint
+    assert config["approved_reference_dataset"] == "user/refs"
+    source = (stage / "main.py").read_text(encoding="utf-8")
+    assert "JOB_CONFIG = None" not in source
+
+
+def test_job_config_for_a_demo_run_is_marked_demo(tmp_path, monkeypatch):
+    monkeypatch.setenv("TALEFORGE_KAGGLE_DEMO", "1")
+
+    stage, _ = _stage(tmp_path)
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    assert config["demo"] is True
+    assert config["scene_probe"] is False
+
+
+def test_job_config_for_a_scene_probe_is_marked_probe(tmp_path, monkeypatch):
+    monkeypatch.delenv("TALEFORGE_KAGGLE_DEMO", raising=False)
+
+    stage, _ = _stage(tmp_path, scene_probe=True)
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    assert config["scene_probe"] is True
+    assert config["demo"] is False
+
+
+def test_job_config_records_excluded_niches(tmp_path, monkeypatch):
+    monkeypatch.delenv("TALEFORGE_KAGGLE_DEMO", raising=False)
+
+    stage, _ = _stage(tmp_path, exclude_niches=["puzzle", "coloring"])
+
+    config = json.loads((stage / "job_config.json").read_text(encoding="utf-8"))
+    assert config["exclude_niches"] == ["puzzle", "coloring"]
+
+
+def test_publication_requires_a_sha256_fingerprint():
+    with pytest.raises(ValueError, match="64-character"):
+        runner._validate_reference_fingerprint("publication", "")
+    assert runner._validate_reference_fingerprint("demo", "") == ""
