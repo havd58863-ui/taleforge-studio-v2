@@ -92,12 +92,17 @@ def test_full_auto_workflow_does_not_upload_private_book_content_to_github():
 def test_requirements_keep_the_ci_install_light_and_the_extras_optional():
     lite = (ROOT / "requirements-lite.txt").read_text(encoding="utf-8").lower()
     optional = (ROOT / "requirements-optional.txt").read_text(encoding="utf-8").lower()
-    full = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+    core = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+    full = (ROOT / "requirements-full.txt").read_text(encoding="utf-8").lower()
 
     for heavy in ("faiss", "sentence-transformers", "opencv", "kaggle", "matplotlib"):
         assert heavy not in lite
+        assert heavy not in core
         assert heavy in optional
-    assert "-r requirements-lite.txt" in full
+    assert "-r requirements-lite.txt" in core
+    assert "-r requirements-orchestration.txt" in core
+    assert "-r requirements-optional.txt" not in core
+    assert "-r requirements.txt" in full
     assert "-r requirements-optional.txt" in full
     for required in ("reportlab", "pymupdf", "pillow", "numpy", "defusedxml"):
         assert required in lite
