@@ -5,14 +5,14 @@ import hashlib
 import math
 import re
 from dataclasses import asdict, dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 import numpy as np
 from PIL import Image
-from werkzeug.utils import secure_filename
 
 MM_PER_INCH = 25.4
+_SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}$")
 _SAFE_IMAGE_FILENAME = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.(?:png|jpe?g|webp|bmp|tiff?)$",
     re.IGNORECASE,
@@ -48,6 +48,49 @@ class QualityScore:
         return self.overall >= 88 and (
             self.character_consistency is None or self.character_consistency >= 85
         )
+
+
+def _relative_image_parts(image_path: object) -> tuple:
+    """Split a caller-supplied path into validated components.
+
+    Only POSIX-relative image paths made of safe components are accepted, so a
+    caller can name a file in a subdirectory of its storage root but never an
+    absolute path, a traversal, or a platform-specific separator.
+    """
+    if not isinstance(image_path, str) or not image_path:
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    if image_path.startswith(("/", "~")) or "\\" in image_path or ":" in image_path:
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    parts = tuple(PurePosixPath(image_path).parts)
+    if not parts or any(
+        part in {"", ".", ".."} or not _SAFE_PATH_PART.fullmatch(part) for part in parts
+    ):
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    if not _SAFE_IMAGE_FILENAME.fullmatch(parts[-1]):
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    return parts
+
+
+def _locate_inside(root: Path, parts: tuple, requested: str) -> Path:
+    """Walk ``root`` by listing it, so no caller text is ever opened as a path."""
+    current = root
+    for part in parts:
+        if not current.is_dir():
+            raise FileNotFoundError(requested)
+        match = None
+        for entry in current.iterdir():
+            if entry.name == part:
+                match = entry
+                break
+        if match is None:
+            raise FileNotFoundError(requested)
+        current = match
+    target = current.resolve()
+    if not target.is_relative_to(root):
+        raise ValueError("image path is outside the trusted root")
+    if not target.is_file():
+        raise FileNotFoundError(requested)
+    return target
 
 
 class QualityService:
@@ -211,33 +254,14 @@ class QualityService:
         """
         if not allowed_root:
             raise ValueError("a trusted root is required for image inspection")
-        safe_filename = secure_filename(image_path) if isinstance(image_path, str) else ""
-        if (
-            not safe_filename
-            or safe_filename != image_path
-            or not _SAFE_IMAGE_FILENAME.fullmatch(safe_filename)
-        ):
-            raise ValueError("image path must be a safe filename inside the trusted root")
+        parts = _relative_image_parts(image_path)
         try:
             resolved_root = Path(allowed_root).resolve(strict=True)
             if not resolved_root.is_dir():
                 raise FileNotFoundError(str(resolved_root))
         except (OSError, RuntimeError) as exc:
             raise FileNotFoundError(image_path) from exc
-
-        # The file is located by listing the trusted root instead of joining
-        # caller input onto it, so no caller-supplied path is ever opened.
-        resolved_image: Optional[Path] = None
-        for candidate in resolved_root.iterdir():
-            if candidate.name != safe_filename or not candidate.is_file():
-                continue
-            target = candidate.resolve()
-            if not target.is_relative_to(resolved_root):
-                raise ValueError("image path is outside the trusted root")
-            resolved_image = target
-            break
-        if resolved_image is None:
-            raise FileNotFoundError(image_path)
+        resolved_image = _locate_inside(resolved_root, parts, image_path)
         image_path = str(resolved_image)
 
         metrics = QualityService.analyze_image(image_path, page_mm)

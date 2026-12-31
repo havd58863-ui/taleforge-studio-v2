@@ -87,15 +87,16 @@ class PrintImageService:
             converted = ImageFitService.convert_to_cmyk(fitted, str(output.with_name(output.stem + ".cmyk.jpg")), icc_profile, target_dpi)
             final_path = converted["path"]
 
-        # The gated file is the one this service just wrote, so its own directory is
-        # the trusted root unless the caller supplies a narrower one.
+        # The gated file is the one this service just wrote. A caller that owns a
+        # storage root names it, so the gate inspects the page relative to that
+        # root; otherwise the page's own directory is the root.
         inspected = Path(os.path.realpath(final_path))
-        inspection_root = allowed_root or str(inspected.parent)
+        inspection_root = Path(os.path.realpath(allowed_root)) if allowed_root else inspected.parent
         gate = QualityService.evaluate_image(
-            inspected.name,
+            inspected.relative_to(inspection_root).as_posix(),
             page_mm=(layout.page_width_mm, layout.page_height_mm),
             target_dpi=target_dpi,
-            allowed_root=inspection_root,
+            allowed_root=str(inspection_root),
         )
 
         with Image.open(final_path) as final_image:
