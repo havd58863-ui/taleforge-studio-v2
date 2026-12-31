@@ -43,6 +43,7 @@ class PrintImageService:
         allow_upscale: bool = True,
         cmyk: bool = False,
         icc_profile: Optional[str] = None,
+        allowed_root: Optional[str] = None,
     ) -> Dict[str, Any]:
         source = Path(source_image)
         if not source.exists():
@@ -86,7 +87,16 @@ class PrintImageService:
             converted = ImageFitService.convert_to_cmyk(fitted, str(output.with_name(output.stem + ".cmyk.jpg")), icc_profile, target_dpi)
             final_path = converted["path"]
 
-        gate = QualityService.evaluate_image(final_path, page_mm=(layout.page_width_mm, layout.page_height_mm), target_dpi=target_dpi)
+        # The gated file is the one this service just wrote, so its own directory is
+        # the trusted root unless the caller supplies a narrower one.
+        inspected = Path(os.path.realpath(final_path))
+        inspection_root = allowed_root or str(inspected.parent)
+        gate = QualityService.evaluate_image(
+            inspected.name,
+            page_mm=(layout.page_width_mm, layout.page_height_mm),
+            target_dpi=target_dpi,
+            allowed_root=inspection_root,
+        )
 
         with Image.open(final_path) as final_image:
             final_size = final_image.size

@@ -759,3 +759,43 @@ def test_coloring_book_pdf_has_title_page_plus_art(tmp_path):
     path = renderer.render_coloring_book_pdf(pages, "cb.pdf", "Coloring Book")
     assert Path(path).exists()
     assert renderer.last_layout_report["coloring"] is True
+
+
+def _gradient_art(path: Path, size=(700, 1000)) -> Path:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", size, (235, 220, 195))
+    draw = ImageDraw.Draw(image)
+    for step in range(0, size[0], 40):
+        draw.line([(step, 0), (size[0] - step, size[1])], fill=(60 + step % 150, 90, 120), width=6)
+    image.save(path)
+    return path
+
+
+def test_print_gate_inspects_its_own_output_without_an_explicit_root(tmp_path):
+    """prepare() writes the page it then gates; it must trust that output itself."""
+    from app.services.page_layout_service import PageLayoutService
+    from app.services.print_image_service import PrintImageService
+
+    source = _gradient_art(tmp_path / "art.png")
+    layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
+
+    result = PrintImageService().prepare(str(source), layout, str(tmp_path / "out.png"))
+
+    assert set(result["gate"]) >= {"resolution_ok", "sharpness_ok", "exposure_ok", "print_score_ok"}
+
+
+def test_print_gate_refuses_to_inspect_a_file_outside_the_supplied_root(tmp_path):
+    """The trusted-root gate must still reject an output outside the given root."""
+    from app.services.page_layout_service import PageLayoutService
+    from app.services.print_image_service import PrintImageService
+
+    source = _gradient_art(tmp_path / "art.png")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
+
+    with pytest.raises((ValueError, FileNotFoundError)):
+        PrintImageService().prepare(
+            str(source), layout, str(tmp_path / "out.png"), allowed_root=str(elsewhere)
+        )
