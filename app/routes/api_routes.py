@@ -38,7 +38,7 @@ from app.services.story_writer_service import StoryWriterService
 from app.services.quality_service import QualityService
 from app.services.render_service import RenderService
 from app.services.story_service import StoryIdea, StoryService
-from app.services.error_reporting import public_error_message
+from app.services.error_reporting import report_error
 from app.services.storage_paths import (
     PathNotAllowed,
     authorize_existing,
@@ -491,7 +491,7 @@ def images_generate():
             reference_strength=payload.get("reference_strength"),
         )
     except Exception as exc:
-        return jsonify({"error": "image_generation_failed", "message": public_error_message(exc)}), 400
+        return jsonify(report_error(exc, "image_generation_failed")), 400
     return jsonify(result.to_dict())
 
 
@@ -681,7 +681,7 @@ def bilingual_build():
             mode=payload.get("mode", "stacked"),
         )
     except ValueError as exc:
-        return jsonify({"error": "invalid_bilingual_request", "message": public_error_message(exc)}), 400
+        return jsonify(report_error(exc, "invalid_bilingual_request")), 400
     return jsonify({**book.to_dict(), "alignment_problems": BilingualService.alignment_report(book)})
 
 
@@ -769,7 +769,7 @@ def ebook():
             reading_direction=payload.get("reading_direction", "ltr"),
         )
     except EbookValidationError as exc:
-        return jsonify({"error": "ebook_validation_failed", "message": public_error_message(exc)}), 400
+        return jsonify(report_error(exc, "ebook_validation_failed")), 400
     return jsonify({"path": path, "language": variant.language})
 
 
@@ -885,7 +885,7 @@ def kaggle_search():
     try:
         return jsonify({"items": KaggleService().search_datasets(query)})
     except Exception as exc:
-        return jsonify({"error": "kaggle_failed", "message": public_error_message(exc)}), 400
+        return jsonify(report_error(exc, "kaggle_failed")), 400
 
 
 @api_bp.route("/kaggle/download", methods=["POST"])
@@ -896,7 +896,7 @@ def kaggle_download():
     try:
         manifest = KaggleService().download_dataset(dataset_ref, _payload().get("unzip", True))
     except Exception as exc:  # credentials / network issues
-        return jsonify({"error": "kaggle_failed", "message": public_error_message(exc)}), 400
+        return jsonify(report_error(exc, "kaggle_failed")), 400
     return jsonify({"status": "ok", **manifest})
 
 

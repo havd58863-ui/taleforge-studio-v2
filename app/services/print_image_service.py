@@ -26,8 +26,8 @@ from app.services.quality_service import QualityService
 from app.services.storage_paths import (
     AllowedRoots,
     authorize_existing,
-    authorize_output,
     normalize_allowed_roots,
+    reserve_output,
 )
 
 MM_PER_INCH = 25.4
@@ -62,10 +62,44 @@ class PrintImageService:
         """
         roots = normalize_allowed_roots(allowed_roots)
         source = authorize_existing(source_image, roots)
-        target = authorize_output(
-            output_path or str(source.with_name(f"{source.stem}.print.png")), roots
+        reservation = reserve_output(
+            output_path or str(source.with_name(f"{source.stem}.print.png")),
+            roots,
+            create_parents=True,
         )
 
+        try:
+            return self._render_page(
+                source=source,
+                reservation=reservation,
+                layout=layout,
+                mode=mode,
+                target_dpi=target_dpi,
+                cmyk=cmyk,
+                icc_profile=icc_profile,
+                allow_upscale=allow_upscale,
+            )
+        except BaseException:
+            reservation.close()
+            try:
+                reservation.path.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+
+    def _render_page(
+        self,
+        *,
+        source,
+        reservation,
+        layout,
+        mode,
+        target_dpi,
+        cmyk,
+        icc_profile,
+        allow_upscale,
+    ):
+        target = reservation.path
         target_w, target_h = layout.page_px
         try:
             with Image.open(source) as probe:
@@ -126,6 +160,7 @@ class PrintImageService:
         with Image.open(final_path) as final_image:
             final_size = final_image.size
 
+        reservation.keep()
         return {
             "source": str(source),
             "output": final_path,

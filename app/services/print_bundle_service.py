@@ -1,12 +1,17 @@
-"""Print bundle assembly (interior + cover + guides + manifest)."""
+"""Print bundle assembly (interior + cover + guides + manifest).
+
+The bundle directory is created inside an authorized parent and every file is
+copied through a reservation, so a caller cannot point the bundle at a symlink
+or overwrite a file this service did not create.
+"""
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
-from app.services.storage_paths import authorize_existing, authorize_output
+from app.services.export_service import _ensure_directory
+from app.services.storage_paths import authorize_existing, copy_output, write_output
 
 
 class PrintBundleService:
@@ -22,15 +27,14 @@ class PrintBundleService:
         allowed_roots: Iterable[str | Path],
     ) -> Dict[str, Any]:
         roots = tuple(Path(root).resolve() for root in allowed_roots)
-        target = authorize_output(output_dir, roots)
-        target.mkdir(parents=True, exist_ok=True)
+        target = _ensure_directory(output_dir, roots)
 
         copied: List[str] = []
         for file_path in source_files or []:
             src = authorize_existing(file_path, roots)
-            dest = target / src.name
-            shutil.copy2(src, dest)
-            copied.append(str(dest))
+            destination = target / src.name
+            copy_output(str(destination), roots, src)
+            copied.append(str(destination))
 
         manifest = {
             "product_name": product_name,
@@ -45,8 +49,10 @@ class PrintBundleService:
             "missing": [],
             "status": "print_ready" if copied else "incomplete",
         }
-        (target / "print_manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        write_output(
+            str(target / "print_manifest.json"),
+            roots,
+            json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
         )
         manifest["output_dir"] = str(target)
         return manifest

@@ -111,3 +111,60 @@ def test_production_does_not_echo_payload_in_error(marker):
     assert public_error_message(RuntimeError(marker), config={"APP_ENV": "production"}) == (
         "The request could not be completed."
     )
+
+
+def _api_boom_app(tmp_path, **overrides):
+    """An app whose API handler catches the failure the way the routes do."""
+    from flask import jsonify
+
+    from app.services.error_reporting import report_error
+
+    app = _boom_app(tmp_path, **overrides)
+
+    @app.route("/handler/boom")
+    def api_boom():
+        try:
+            raise RuntimeError(SECRET)
+        except RuntimeError as exc:
+            return jsonify(report_error(exc, "provider_failed")), 400
+
+    return app
+
+
+def test_api_failure_returns_a_correlation_id_and_logs_the_detail(tmp_path, caplog):
+    import logging
+
+    app = _api_boom_app(tmp_path)
+    with caplog.at_level(logging.ERROR):
+        response = app.test_client().get("/handler/boom")
+
+    body = response.get_json()
+    assert response.status_code == 400
+    assert body["error"] == "provider_failed"
+    assert len(body["error_id"]) == 12
+    assert body["message"] == "The request could not be completed."
+    assert "super-secret-value" not in response.get_data(as_text=True)
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert body["error_id"] in logged
+    assert "super-secret-value" in logged
+
+
+def test_two_failures_do_not_share_an_id(tmp_path):
+    app = _api_boom_app(tmp_path)
+    client = app.test_client()
+
+    first = client.get("/handler/boom").get_json()["error_id"]
+    second = client.get("/handler/boom").get_json()["error_id"]
+
+    assert first != second
+
+
+def test_a_stray_expose_flag_cannot_open_production(tmp_path, monkeypatch):
+    monkeypatch.setenv("EXPOSE_ERROR_DETAILS", "1")
+    app = _boom_app(tmp_path, EXPOSE_ERROR_DETAILS="1")
+
+    response = app.test_client().get("/boom")
+
+    body = response.get_json()
+    assert body["message"] == "The request could not be completed."
+    assert "super-secret-value" not in response.get_data(as_text=True)

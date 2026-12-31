@@ -20,19 +20,27 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import stat
+import uuid
 from pathlib import Path
-from typing import Iterable, Mapping, Optional, Sequence, Union
+from typing import IO, Iterable, Mapping, Optional, Sequence, Union
 
 __all__ = [
     "AllowedRoots",
     "PathNotAllowed",
+    "ReservedOutput",
     "STORAGE_ROOT_KEYS",
     "authorize_directory",
     "authorize_existing",
+    "authorize_new_directory",
     "authorize_output",
+    "copy_output",
     "normalize_allowed_roots",
+    "reserve_output",
     "safe_child",
     "storage_roots",
+    "write_output",
 ]
 
 # Directory settings from app.config that may contain user-referenced files.
@@ -116,11 +124,16 @@ def _check_suffix(candidate: Path, suffixes: Optional[Iterable[str]]) -> None:
         raise PathNotAllowed()
 
 
-def _check_containment(candidate: Path, roots: Sequence[Path]) -> Path:
+def _containing_root(candidate: Path, roots: Sequence[Path]) -> Path:
     for root in roots:
         if candidate.is_relative_to(root):
-            return candidate
+            return root
     raise PathNotAllowed()
+
+
+def _check_containment(candidate: Path, roots: Sequence[Path]) -> Path:
+    _containing_root(candidate, roots)
+    return candidate
 
 
 def _walk_trusted_tree(candidate: Path, root: Path) -> Path:
@@ -177,6 +190,179 @@ def authorize_output(
     return candidate
 
 
+class ReservedOutput:
+    """A destination file this process created exclusively.
+
+    The writer receives a descriptor on the inode that was reserved, not the
+    name the request supplied, so a later swap of the directory entry cannot
+    redirect the bytes. ``path`` is re-derived from the directory listing and
+    exists only so responses and manifests can name the file.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        descriptor: int,
+        final: Optional[Path] = None,
+    ) -> None:
+        self.path = path
+        self._descriptor = descriptor
+        self._final = final
+        self._kept = False
+
+    def open(self, mode: str = "wb"):
+        """Return a writable handle on the reserved inode."""
+        if self._descriptor < 0:
+            raise PathNotAllowed("output_closed")
+        return os.fdopen(os.dup(self._descriptor), mode)
+
+    def keep(self) -> None:
+        """Keep the file when the reservation leaves its context."""
+        self._kept = True
+
+    def close(self) -> None:
+        if self._descriptor >= 0:
+            os.close(self._descriptor)
+            self._descriptor = -1
+
+    def __enter__(self) -> "ReservedOutput":
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+        if self._kept:
+            if self._final is not None:
+                os.replace(self.path, self._final)
+        else:
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
+
+
+def _listed_entry(directory: Path, expected: os.stat_result) -> Path:
+    """Return the directory entry that is the inode just created, by listing."""
+    try:
+        entries = list(os.scandir(directory))
+    except OSError as exc:
+        raise PathNotAllowed("output_unreadable") from exc
+    for entry in entries:
+        try:
+            listed = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if (listed.st_dev, listed.st_ino) == (expected.st_dev, expected.st_ino):
+            return directory / entry.name
+    raise PathNotAllowed("output_changed")
+
+
+def authorize_new_directory(value: object, roots: Sequence[Path]) -> Path:
+    """Return an existing directory inside a trusted root, creating it once.
+
+    The parent must already exist, so the directory is created one level at a
+    time inside a tree the caller has been authorized for, and the value handed
+    back is re-derived from the directory listing.
+    """
+    candidate = _resolve_user_path(value)
+    root = _check_containment(candidate, roots)
+    if candidate.exists():
+        listed = _walk_trusted_tree(candidate, root)
+        if not listed.is_dir() or listed.is_symlink():
+            raise PathNotAllowed("not_a_directory")
+        return listed
+    try:
+        os.mkdir(candidate)
+    except FileExistsError:
+        pass
+    except OSError as exc:
+        raise PathNotAllowed("parent_missing") from exc
+    listed = _walk_trusted_tree(candidate, root)
+    if not listed.is_dir() or listed.is_symlink():
+        raise PathNotAllowed("not_a_directory")
+    return listed
+
+
+def _make_parents(root: Path, directory: Path) -> None:
+    """Create missing directories between ``root`` and ``directory``, one level at a time."""
+    try:
+        relative = directory.relative_to(root)
+    except ValueError as exc:
+        raise PathNotAllowed() from exc
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise PathNotAllowed("parent_is_symlink")
+        try:
+            os.mkdir(current)
+        except FileExistsError:
+            if not current.is_dir():
+                raise PathNotAllowed("parent_not_a_directory") from None
+        except OSError as exc:
+            raise PathNotAllowed("parent_missing") from exc
+    if not Path(os.path.realpath(current)).is_relative_to(Path(os.path.realpath(root))):
+        raise PathNotAllowed()
+
+
+def reserve_output(
+    value: object,
+    roots: Sequence[Path],
+    *,
+    suffixes: Optional[Iterable[str]] = None,
+    replace: bool = False,
+    create_parents: bool = False,
+) -> ReservedOutput:
+    """Create a destination exclusively inside a trusted root and reserve it.
+
+    ``O_CREAT | O_EXCL`` refuses to overwrite an existing file or follow a
+    symlink at the destination, and the parent directory is opened with
+    ``O_DIRECTORY | O_NOFOLLOW`` so the entry is created in the directory that
+    was authorized rather than in whatever a swapped path component names.
+
+    With ``replace=True`` the bytes go to a server-named temporary entry in the
+    same directory and ``os.replace`` moves it onto the destination when the
+    reservation is kept, so refreshing an artefact this service owns never
+    writes through a name the caller chose.
+    """
+    candidate = _resolve_user_path(value)
+    _check_suffix(candidate, suffixes)
+    root = _containing_root(candidate, roots)
+    if create_parents:
+        _make_parents(root, candidate.parent)
+    if replace:
+        entry_name = f".{uuid.uuid4().hex}.{candidate.name}"
+        final: Optional[Path] = candidate
+    else:
+        entry_name = candidate.name
+        final = None
+    try:
+        parent = os.open(candidate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise PathNotAllowed("output_parent_unavailable") from exc
+    try:
+        descriptor = os.open(
+            entry_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o644,
+            dir_fd=parent,
+        )
+    except FileExistsError as exc:
+        raise PathNotAllowed("output_exists") from exc
+    except OSError as exc:
+        raise PathNotAllowed("output_unwritable") from exc
+    finally:
+        os.close(parent)
+    try:
+        created = os.fstat(descriptor)
+        if not stat.S_ISREG(created.st_mode):
+            raise PathNotAllowed("output_not_regular")
+        path = _listed_entry(candidate.parent, created)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return ReservedOutput(path, descriptor, final)
+
+
 def authorize_directory(value: object, roots: Sequence[Path]) -> Path:
     """Return a resolved existing directory inside a trusted root."""
     candidate = _resolve_user_path(value)
@@ -185,6 +371,41 @@ def authorize_directory(value: object, roots: Sequence[Path]) -> Path:
     if not listed.is_dir():
         raise PathNotAllowed()
     return listed
+
+
+def write_output(
+    value: object,
+    roots: Sequence[Path],
+    payload: Union[bytes, IO[bytes]],
+    *,
+    suffixes: Optional[Iterable[str]] = None,
+    replace: bool = True,
+) -> Path:
+    """Write ``payload`` to a reserved destination and return its listed path."""
+    with reserve_output(value, roots, suffixes=suffixes, replace=replace) as reserved:
+        with reserved.open("wb") as handle:
+            if isinstance(payload, (bytes, bytearray, memoryview)):
+                handle.write(bytes(payload))
+            else:
+                shutil.copyfileobj(payload, handle)
+        reserved.keep()
+    return reserved.path if not replace else _resolve_user_path(value)
+
+
+def copy_output(
+    value: object,
+    roots: Sequence[Path],
+    source: Path,
+    *,
+    suffixes: Optional[Iterable[str]] = None,
+    replace: bool = True,
+) -> Path:
+    """Copy an authorized source file to a reserved destination."""
+    with reserve_output(value, roots, suffixes=suffixes, replace=replace) as reserved:
+        with reserved.open("wb") as handle, open(source, "rb") as origin:
+            shutil.copyfileobj(origin, handle)
+        reserved.keep()
+    return reserved.path if not replace else _resolve_user_path(value)
 
 
 def safe_child(base: Path, name: object) -> Path:

@@ -1,21 +1,56 @@
-"""Export bundles for print and digital channels."""
+"""Export bundles for print and digital channels.
+
+Every artefact is written through a reservation: the destination is created
+exclusively inside a trusted root, and an existing artefact of this service is
+replaced atomically through a server-named temporary entry. A bundle that
+contains a symbolic link is refused rather than archived, because the archive
+would otherwise carry the bytes the link points at.
+"""
 from __future__ import annotations
 
 import json
+import os
 import re
-import shutil
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
+from typing import Any, Dict, Iterator, Iterable, List, Optional, Sequence, Union
 
 from app.services.storage_paths import (
+    PathNotAllowed,
     authorize_directory,
     authorize_existing,
-    authorize_output,
+    authorize_new_directory,
+    copy_output,
+    reserve_output,
+    write_output,
 )
 
 _SLUG_CHARS = re.compile(r"[^a-z0-9]+")
 _SLUG_MAX = 64
+
+
+def _ensure_directory(value: object, roots: Sequence[Path]) -> Path:
+    """Authorize an export directory, creating it once inside an authorized parent."""
+    return authorize_new_directory(str(value), roots)
+
+
+def _walk_bundle(bundle: Path) -> Iterator[Path]:
+    """Yield the regular files under a bundle, refusing any symbolic link."""
+    pending = [bundle]
+    while pending:
+        current = pending.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError as exc:
+            raise PathNotAllowed("bundle_unreadable") from exc
+        for entry in entries:
+            if entry.is_symlink():
+                raise PathNotAllowed("bundle_contains_symlink")
+            path = current / entry.name
+            if entry.is_dir(follow_symlinks=False):
+                pending.append(path)
+            elif entry.is_file(follow_symlinks=False):
+                yield path
 
 
 class ExportService:
@@ -27,13 +62,6 @@ class ExportService:
         self.allowed_roots = tuple(
             Path(root).resolve() for root in (allowed_roots or [self.root_dir])
         )
-
-    @staticmethod
-    def _authorize_target(target: Path, roots: Sequence[Path]) -> Path:
-        """Authorize an export directory that may already exist from a previous run."""
-        if target.exists():
-            return authorize_directory(str(target), roots)
-        return authorize_output(str(target), roots)
 
     @staticmethod
     def _slug(product_name: object) -> str:
@@ -56,19 +84,22 @@ class ExportService:
             if export_dir
             else self.root_dir / f"{self._slug(product_name)}_final_export"
         )
-        target = self._authorize_target(target, roots)
-        target.mkdir(parents=True, exist_ok=True)
+        target = _ensure_directory(target, roots)
 
         copied: List[str] = []
         for path in files or []:
             src = authorize_existing(path, roots)
-            dest = target / src.name
-            shutil.copy2(src, dest)
-            copied.append(str(dest))
+            destination = target / src.name
+            copy_output(str(destination), roots, src)
+            copied.append(str(destination))
 
         if metadata is not None:
             meta_path = target / "metadata.json"
-            meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_output(
+                str(meta_path),
+                roots,
+                json.dumps(metadata, ensure_ascii=False, indent=2).encode("utf-8"),
+            )
             copied.append(str(meta_path))
 
         manifest = {
@@ -77,8 +108,10 @@ class ExportService:
             "missing": [],
             "status": "ready" if copied else "incomplete",
         }
-        (target / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        write_output(
+            str(target / "manifest.json"),
+            roots,
+            json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
         )
         return str(target)
 
@@ -91,9 +124,12 @@ class ExportService:
     ) -> str:
         roots = tuple(allowed_roots) if allowed_roots else self.allowed_roots
         bundle = authorize_directory(bundle_dir, roots)
-        target = authorize_output(zip_path or str(bundle.with_suffix(".zip")), roots)
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-            for file in sorted(bundle.rglob("*")):
-                if file.is_file():
+        target = zip_path or str(bundle.with_suffix(".zip"))
+        with reserve_output(str(target), roots, suffixes={".zip"}, replace=True) as reserved:
+            with reserved.open("wb") as handle, zipfile.ZipFile(
+                handle, "w", zipfile.ZIP_DEFLATED
+            ) as archive:
+                for file in sorted(_walk_bundle(bundle)):
                     archive.write(file, file.relative_to(bundle))
-        return str(target)
+            reserved.keep()
+        return str(Path(os.path.realpath(target)))
