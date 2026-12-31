@@ -815,18 +815,3 @@ def test_quality_inspection_rejects_a_symlink_that_escapes_the_root(tmp_path):
 
     with pytest.raises((ValueError, FileNotFoundError)):
         QualityService.evaluate_image("link.png", allowed_root=str(root))
-
-
-def test_quality_inspection_accepts_a_relative_subdirectory_path(tmp_path):
-    """Storage roots hold scenes in subdirectories; a relative path must resolve."""
-    from PIL import Image
-
-    from app.services.quality_service import QualityService
-
-    root = tmp_path / "root"
-    (root / "scenes").mkdir(parents=True)
-    Image.new("RGB", (512, 512), (240, 230, 210)).save(root / "scenes" / "p01.png")
-
-    result = QualityService.evaluate_image("scenes/p01.png", allowed_root=str(root))
-
-    assert result["metrics"]["width_px"] == 512

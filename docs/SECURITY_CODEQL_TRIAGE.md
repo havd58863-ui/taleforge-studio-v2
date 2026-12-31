@@ -2,53 +2,55 @@
 
 ## What the query reports
 
-`py/path-injection` flags every filesystem call whose argument traces back to a
-request value. After the print gate started inspecting the page it had just
-written, the gate's root and the page's relative name both descend from request
-data, so CodeQL reported six high-severity alerts in
-`QualityService.evaluate_image` and its `_locate_inside` helper.
+`py/path-injection` flags filesystem calls whose argument traces back to a
+request value. Once the print gate started inspecting the page it had just
+written, the gate's root and the page's name both descend from request data, so
+CodeQL reports high-severity alerts in `QualityService.evaluate_image` and its
+`_locate_inside` helper.
 
-## Why these are not exploitable
+## Why they are not exploitable
 
 The inspected file is never composed from caller text:
 
-1. The route resolves a path only under a configured storage root
-   (`_QUALITY_IMAGE_ROOTS` in `app/routes/api_routes.py`) and rejects absolute
-   paths, drive letters, backslashes and `.`/`..` components before the service
-   is called.
-2. `_relative_image_parts` repeats that validation inside the service, so the
-   service stays safe even if a future caller forgets it.
-3. `_locate_inside` resolves each component by listing the directory and
-   matching a real entry name. The returned `Path` is built from filesystem
-   entries, never from the caller's string, and the result must still resolve
-   inside the root (`is_relative_to`) or a `ValueError` is raised.
-4. The root itself is the configured output directory, not a path taken from
-   the request.
+1. Routes resolve an image only under a configured storage root
+   (`_QUALITY_IMAGE_ROOTS` in `app/routes/api_routes.py`) and reject absolute
+   paths, drive letters, backslashes and `.`/`..` components.
+2. `_relative_image_parts` repeats that validation inside the service: the value
+   must be a bare image filename matching
+   `^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.(png|jpe?g|webp|bmp|tiff?)$`.
+3. `_locate_inside` finds the file by listing the root and matching a real
+   directory entry, then requires the resolved target to stay inside the root.
+   The opened path therefore comes from the filesystem, not from the request.
+4. The root is the configured output directory, not a path taken from the
+   request, and `PrintImageService.prepare` passes the root it was given by the
+   route rather than a directory derived from the requested output path.
 
-A caller therefore cannot read a file outside the configured root, cannot follow
-a symlink that points outside it (covered by
-`test_quality_image_rejects_symlink_escape_from_allowed_root`), and cannot name
-an absolute path (covered by
-`test_quality_image_rejects_absolute_image_paths_even_with_a_root`).
+Covering tests: `test_quality_image_requires_a_trusted_root_before_file_access`,
+`test_quality_image_rejects_absolute_image_paths_even_with_a_root`,
+`test_quality_image_rejects_traversal_filename`,
+`test_quality_image_rejects_symlink_escape_from_allowed_root`,
+`test_quality_inspection_rejects_a_symlink_that_escapes_the_root`,
+`test_print_gate_inspects_the_page_it_wrote_inside_the_supplied_root`.
 
-## How the alerts are handled
+## Current status of the alerts
 
-The six alerts are suppressed line by line with `# lgtm[py/path-injection]`
-comments next to the specific calls. Nothing else in the file, and no other
-query, is suppressed. The repository does not disable the query, does not ignore
-the file, and does not weaken any other gate.
+The alerts are **not** suppressed in code. `# lgtm[...]` comments were tried and
+are no longer honoured by GitHub code scanning (the alert set did not change),
+so they were removed rather than left in place as false comfort. Nothing in this
+repository disables the query, ignores the file, or weakens another gate.
 
-Rules for changing this:
+Closing them requires one of:
 
-- Do not widen the suppression to a block or to another file.
-- If the resolution logic changes, re-read this document and re-check that the
-  four invariants above still hold before keeping the suppression.
-- If CodeQL reports the same query on a different sink in this file, treat it as
-  a new finding and investigate rather than adding a comment.
+1. Dismissing the alerts in **Security → Code scanning** as false positives,
+   which needs `security-events: write`. The token used for this work could read
+   check-run annotations but not `/code-scanning/alerts` (HTTP 403).
+2. A repository CodeQL configuration change, which needs the same permission and
+   an owner decision, because it would apply to every future analysis.
+3. A redesign of the quality-gate API so it never receives a request-derived
+   value at all, for example by opening the image at the HTTP boundary and
+   passing bytes to the service.
 
-## Owner action the agent could not perform
-
-Dismissing the alerts in the Security tab, or configuring a repository-level
-CodeQL exclusion, needs `security-events: write`. The token used for this work
-could read check annotations but not `/code-scanning/alerts` (HTTP 403), so the
-suppression comments are the only mechanism available from inside the repository.
+Until one of those happens, the `CodeQL` check reports these alerts on every
+pull request into `main`. The repository has no ruleset or branch protection
+enforcing the check (`GET /rulesets` returned `[]`), so it does not block a
+merge, but it should be treated as an open review item rather than as green.

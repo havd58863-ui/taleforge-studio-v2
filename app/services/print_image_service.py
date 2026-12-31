@@ -93,7 +93,7 @@ class PrintImageService:
         inspected = Path(os.path.realpath(final_path))
         inspection_root = Path(os.path.realpath(allowed_root)) if allowed_root else inspected.parent
         gate = QualityService.evaluate_image(
-            inspected.relative_to(inspection_root).as_posix(),
+            inspected.name,
             page_mm=(layout.page_width_mm, layout.page_height_mm),
             target_dpi=target_dpi,
             allowed_root=str(inspection_root),

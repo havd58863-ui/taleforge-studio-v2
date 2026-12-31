@@ -5,14 +5,13 @@ import hashlib
 import math
 import re
 from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 import numpy as np
 from PIL import Image
 
 MM_PER_INCH = 25.4
-_SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}$")
 _SAFE_IMAGE_FILENAME = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.(?:png|jpe?g|webp|bmp|tiff?)$",
     re.IGNORECASE,
@@ -51,51 +50,39 @@ class QualityScore:
 
 
 def _relative_image_parts(image_path: object) -> tuple:
-    """Split a caller-supplied path into validated components.
+    """Validate a caller-supplied image name.
 
-    Only POSIX-relative image paths made of safe components are accepted, so a
-    caller can name a file in a subdirectory of its storage root but never an
-    absolute path, a traversal, or a platform-specific separator.
+    Only a bare image filename is accepted: no directory separator, no
+    traversal, no absolute path and no platform-specific separator.
     """
     if not isinstance(image_path, str) or not image_path:
         raise ValueError("image path must be a safe filename inside the trusted root")
     if image_path.startswith(("/", "~")) or "\\" in image_path or ":" in image_path:
         raise ValueError("image path must be a safe filename inside the trusted root")
-    parts = tuple(PurePosixPath(image_path).parts)
-    if not parts or any(
-        part in {"", ".", ".."} or not _SAFE_PATH_PART.fullmatch(part) for part in parts
-    ):
+    if "/" in image_path or not _SAFE_IMAGE_FILENAME.fullmatch(image_path):
         raise ValueError("image path must be a safe filename inside the trusted root")
-    if not _SAFE_IMAGE_FILENAME.fullmatch(parts[-1]):
-        raise ValueError("image path must be a safe filename inside the trusted root")
-    return parts
+    return (image_path,)
 
 
-# CodeQL models every filesystem call whose value traces back to a request as
-# `py/path-injection`, including the directory listings below. The listing is
-# what makes this safe: each component is matched against a real directory
-# entry, so the returned path is built from the filesystem and never from
-# caller text. The suppression is scoped to these lines on purpose; see
-# docs/SECURITY_CODEQL_TRIAGE.md before changing or widening it.
 def _locate_inside(root: Path, parts: tuple, requested: str) -> Path:
     """Walk ``root`` by listing it, so no caller text is ever opened as a path."""
     current = root
     for part in parts:
         if not current.is_dir():
-            raise FileNotFoundError(requested)  # lgtm[py/path-injection]
+            raise FileNotFoundError(requested)
         match = None
         for entry in current.iterdir():
             if entry.name == part:
                 match = entry
                 break
         if match is None:
-            raise FileNotFoundError(requested)  # lgtm[py/path-injection]
+            raise FileNotFoundError(requested)
         current = match
     target = current.resolve()
     if not target.is_relative_to(root):
         raise ValueError("image path is outside the trusted root")
     if not target.is_file():
-        raise FileNotFoundError(requested)  # lgtm[py/path-injection]
+        raise FileNotFoundError(requested)
     return target
 
 
@@ -262,8 +249,8 @@ class QualityService:
             raise ValueError("a trusted root is required for image inspection")
         parts = _relative_image_parts(image_path)
         try:
-            resolved_root = Path(allowed_root).resolve(strict=True)  # lgtm[py/path-injection]
-            if not resolved_root.is_dir():  # lgtm[py/path-injection]
+            resolved_root = Path(allowed_root).resolve(strict=True)
+            if not resolved_root.is_dir():
                 raise FileNotFoundError(str(resolved_root))
         except (OSError, RuntimeError) as exc:
             raise FileNotFoundError(image_path) from exc
@@ -274,7 +261,7 @@ class QualityService:
         hashes = QualityService._hashes(image_path)
         metrics.update(hashes)
         metrics["image_sha256"] = hashlib.sha256(
-            Path(image_path).read_bytes()  # lgtm[py/path-injection]
+            Path(image_path).read_bytes()
         ).hexdigest()
 
         expected = expected_aspect or (page_mm[0] / max(1e-6, page_mm[1]))
