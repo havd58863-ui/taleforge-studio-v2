@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import threading
 import uuid
@@ -26,12 +27,15 @@ class JobManager:
         self.root.mkdir(parents=True, exist_ok=True)
         backup = app.config.get("STUDIO_BACKUP_DIR")
         self.backup_root = Path(backup) / "jobs" if backup else None
+        self.retention = max(1, int(app.config.get("STUDIO_JOB_RETENTION") or 200))
+        self.resume_queued = bool(app.config.get("STUDIO_JOB_RESUME_QUEUED", True))
         self._lock = threading.RLock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taleforge-job")
         self._load()
 
     def _load(self) -> None:
+        resumed: List[str] = []
         for path in sorted(self.root.glob("*.json")):
             try:
                 record = json.loads(path.read_text(encoding="utf-8"))
@@ -41,7 +45,62 @@ class JobManager:
             if record.get("status") == "running":
                 record["status"] = "interrupted"
                 record["error"] = "server restarted while this job was running"
+                self._write(record)
+            if record.get("status") == "queued":
+                resumed.append(job_id)
             self._jobs[job_id] = record
+        self._prune()
+        if self.resume_queued:
+            for job_id in resumed:
+                if self._claim(job_id):
+                    self._executor.submit(self._run, job_id)
+
+    def _claim_path(self, job_id: str) -> Path:
+        return self.root / f"{job_id}.claim"
+
+    def _claim(self, job_id: str) -> bool:
+        """Claim a queued job so a second worker on the same directory skips it."""
+        try:
+            descriptor = os.open(self._claim_path(job_id), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            return False
+        except OSError:
+            return False
+        os.close(descriptor)
+        return True
+
+    def _release(self, job_id: str) -> None:
+        try:
+            self._claim_path(job_id).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+    def _prune(self) -> None:
+        """Keep the newest ``retention`` records; drop the files of the rest."""
+        finished = [
+            name for name, record in self._jobs.items()
+            if record.get("status") not in {"queued", "running"}
+        ]
+        ordered = sorted(finished, key=lambda name: self._jobs[name].get("created_at", ""), reverse=True)
+        for job_id in ordered[self.retention:]:
+            record = self._jobs.pop(job_id, None)
+            if record is None:
+                continue
+            for path in (
+                self._path(job_id),
+                Path(str(record.get("log_path") or "")),
+                self._claim_path(job_id),
+            ):
+                if not str(path) or str(path) == ".":
+                    continue
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
 
     def _path(self, job_id: str) -> Path:
         return self.root / f"{job_id}.json"
@@ -98,6 +157,8 @@ class JobManager:
         with self._lock:
             self._jobs[job_id] = record
             self._write(record)
+            self._claim(job_id)
+            self._prune()
         self._executor.submit(self._run, job_id)
         return self.get(job_id)
 
@@ -145,6 +206,8 @@ class JobManager:
             self._log(record, f"ERROR: {exc}")
         with self._lock:
             self._write(record)
+            self._release(job_id)
+            self._prune()
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

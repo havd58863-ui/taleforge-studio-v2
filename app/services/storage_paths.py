@@ -335,6 +335,11 @@ def reserve_output(
     else:
         entry_name = candidate.name
         final = None
+    # The entry name is one component, never a path: it must not carry a
+    # separator and must not be a directory reference.
+    entry_name = os.path.basename(entry_name)
+    if entry_name in {"", ".", ".."} or os.sep in entry_name or (os.altsep and os.altsep in entry_name):
+        raise PathNotAllowed("bad_name")
     try:
         parent = os.open(candidate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as exc:
@@ -343,7 +348,7 @@ def reserve_output(
         descriptor = os.open(
             entry_name,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o644,
+            0o600,
             dir_fd=parent,
         )
     except FileExistsError as exc:
