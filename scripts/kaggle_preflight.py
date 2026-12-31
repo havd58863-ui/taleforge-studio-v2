@@ -73,8 +73,23 @@ def check_credentials(report: Report, environ: Optional[dict] = None) -> None:
         )
 
 
+def _runner():
+    """Import the sibling runner without making ``scripts`` a package.
+
+    ``import scripts.kaggle_runner`` would let mypy see the same file as both
+    ``kaggle_runner`` and ``scripts.kaggle_runner`` when ``scripts`` is passed
+    as a source directory.
+    """
+    import importlib
+
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    return importlib.import_module("kaggle_runner")
+
+
 def check_cli(report: Report) -> None:
-    from scripts.kaggle_runner import _kaggle_bin
+    _kaggle_bin = _runner()._kaggle_bin
 
     try:
         binary = _kaggle_bin()
@@ -122,7 +137,7 @@ def check_job(report: Report, job_dir: Path) -> dict:
 
 
 def check_code_dataset(report: Report) -> None:
-    from scripts.kaggle_runner import _prepare_code_dataset
+    _prepare_code_dataset = _runner()._prepare_code_dataset
 
     try:
         with tempfile.TemporaryDirectory(prefix="taleforge-preflight-") as workdir:
