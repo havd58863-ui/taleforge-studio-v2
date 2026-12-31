@@ -25,3 +25,30 @@ This is an accepted, temporary dependency risk; it is not a claim that the
 installed Pillow version is free of all known vulnerabilities. The exact
 exception and the full pip-audit output are retained in CI verification
 evidence.
+
+## Lock files (pinned install set)
+
+CI does not resolve dependency versions at run time. It installs
+`requirements/locks/dev.txt` with `--require-hashes`, an artefact generated
+from `requirements-dev.txt` (which includes `requirements-lite.txt` and
+`requirements-orchestration.txt`) by:
+
+```bash
+python -m venv /tmp/lockenv && /tmp/lockenv/bin/pip install pip-tools
+/tmp/lockenv/bin/pip-compile --generate-hashes --allow-unsafe \
+  --no-emit-index-url --no-emit-trusted-host \
+  --output-file requirements/locks/lite.txt requirements-lite.txt
+/tmp/lockenv/bin/pip-compile --generate-hashes --allow-unsafe \
+  --no-emit-index-url --no-emit-trusted-host \
+  --output-file requirements/locks/dev.txt requirements-dev.txt
+```
+
+`requirements/locks/lite.txt` is the runtime set (no test tooling) for
+deployments and for reproducing an audit of the shipped surface.
+`scripts/check_locks.py` fails when a requirement file is edited without
+regenerating the lock, so the two cannot drift apart silently.
+
+`requirements-optional.txt` is deliberately not locked: it holds GPU and
+deployment extras that CI never installs, and a hash lock would pin wheels
+for platforms this repository does not build. Lock it per environment before
+shipping an image that installs it.

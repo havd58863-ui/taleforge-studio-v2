@@ -129,6 +129,7 @@ def main() -> int:
         all_passed = False
 
     all_passed &= run_check("repository completeness", [sys.executable, "scripts/verify_upload.py", "--path", str(ROOT)], results)
+    all_passed &= run_check("dependency lock consistency", [sys.executable, "scripts/check_locks.py"], results)
     all_passed &= run_check("python compilation", [sys.executable, "-m", "compileall", "-q", "app", "scripts", "tests", "kaggle"], results)
     fonts = audit_fonts()
     results.append({"name": "font metadata and glyph audit", **fonts})

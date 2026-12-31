@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ghostscript poppler-utils qpdf default-jre-headless redis-server
+            ghostscript poppler-utils qpdf default-jre-headless
           # Extra ICC profiles are helpful but Ghostscript ships a CMYK fallback.
           sudo apt-get install -y --no-install-recommends icc-profiles-free || true
           # EPUBCheck is optional: the Python validator is always the gate.
@@ -47,13 +47,13 @@ jobs:
           gs --version
           pdffonts -v | head -2
           qpdf --version
-          redis-server --version
           epubcheck --version || echo "EPUBCheck package unavailable; using the built-in validator"
 
-      - name: Install Python dependencies
+      - name: Install Python dependencies from the hashed lock
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install --require-hashes -r requirements/locks/dev.txt
+          python -m pip --version
+          python scripts/check_locks.py
 
       - name: Full local quality and security verification
         run: python scripts/verify_local.py --security
