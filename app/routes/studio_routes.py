@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 from typing import Any, Dict
 
 from flask import (
@@ -11,6 +12,7 @@ from flask import (
     current_app,
     flash,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -22,11 +24,17 @@ from werkzeug.exceptions import HTTPException
 
 from app.services import language_policy
 from app.services.job_service import JobManager
+from app.services.login_throttle import LoginThrottle
 from app.services.studio_service import StudioError, StudioService
 
 studio_bp = Blueprint("studio", __name__)
 
 PUBLIC_ENDPOINTS = {"studio.login", "studio.logout", "static", "api.health"}
+
+_LOGIN_THROTTLE = LoginThrottle(
+    max_attempts=int(os.getenv("STUDIO_LOGIN_MAX_ATTEMPTS", "5")),
+    window_seconds=float(os.getenv("STUDIO_LOGIN_WINDOW_SECONDS", "300")),
+)
 
 
 def _service() -> StudioService:
@@ -78,21 +86,41 @@ def login():
         next_url = url_for("studio.dashboard")
     if not pin:
         return redirect(next_url)
+    client_key = request.remote_addr or "unknown"
     if request.method == "POST":
+        waiting = _LOGIN_THROTTLE.retry_after(client_key)
+        if waiting > 0:
+            current_app.logger.warning("Studio PIN throttled from %s", client_key)
+            response = make_response(
+                render_template(
+                    "studio_login.html",
+                    next_url=next_url,
+                    pin_enabled=True,
+                    retry_after=int(waiting) + 1,
+                ),
+                429,
+            )
+            response.headers["Retry-After"] = str(int(waiting) + 1)
+            return response
         supplied = str(request.form.get("pin", "")).strip()
         if hmac.compare_digest(supplied, pin):
+            # Clear the pre-authentication session so a planted session id
+            # cannot survive into the authenticated state.
+            session.clear()
             session["studio_authenticated"] = True
             session.permanent = True
-            current_app.logger.info("Studio PIN accepted from %s", request.remote_addr)
+            _LOGIN_THROTTLE.reset(client_key)
+            current_app.logger.info("Studio PIN accepted from %s", client_key)
             return redirect(next_url)
-        current_app.logger.warning("Studio PIN rejected from %s", request.remote_addr)
+        _LOGIN_THROTTLE.record_failure(client_key)
+        current_app.logger.warning("Studio PIN rejected from %s", client_key)
         flash("رمز PIN غير صحيح / Invalid PIN", "error")
     return render_template("studio_login.html", next_url=next_url, pin_enabled=bool(pin))
 
 
 @studio_bp.route("/studio/logout", methods=["GET", "POST"])
 def logout():
-    session.pop("studio_authenticated", None)
+    session.clear()
     return redirect(url_for("studio.login"))
 
 

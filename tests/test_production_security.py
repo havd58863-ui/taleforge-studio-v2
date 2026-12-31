@@ -169,3 +169,29 @@ def test_quality_image_rejects_missing_non_image_and_directory_paths(
 
     assert response.status_code == 400
     assert response.get_json()["error"] in {"invalid_image_root", "invalid_image_path"}
+
+
+def test_production_startup_rejects_a_default_object_storage_secret():
+    class WeakObjectStorageConfig(ProductionTestConfig):
+        MINIO_ENDPOINT = "http://minio:9000"
+        MINIO_SECRET_KEY = "taleforge123"
+
+    with pytest.raises(RuntimeError, match="MINIO_SECRET_KEY"):
+        create_app(WeakObjectStorageConfig)
+
+
+def test_production_startup_accepts_a_strong_object_storage_secret(tmp_path):
+    config = type(
+        "StrongObjectStorageConfig",
+        (ProductionTestConfig,),
+        {
+            "MINIO_ENDPOINT": "http://minio:9000",
+            "MINIO_SECRET_KEY": "a-strong-object-storage-secret",
+            "OUTPUT_DIR": str(tmp_path / "out"),
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'prod.db'}",
+        },
+    )
+
+    app = create_app(config)
+
+    assert app.config["MINIO_SECRET_KEY"] == "a-strong-object-storage-secret"

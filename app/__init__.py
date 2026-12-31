@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+import uuid
 
 from flask import Flask, jsonify, redirect, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config
 from .extensions import db, init_redis
+from .services.error_reporting import expose_error_details
 
 
 def _is_production(config) -> bool:
@@ -31,6 +33,12 @@ def _validate_production_config(config) -> None:
         raise RuntimeError(
             "Production requires TALEFORGE_ACCESS_PIN containing at least 8 characters"
         )
+    if str(config.get("MINIO_ENDPOINT") or "").strip():
+        object_secret = str(config.get("MINIO_SECRET_KEY") or "").strip()
+        if len(object_secret) < 12 or object_secret in {"taleforge123", "minioadmin"}:
+            raise RuntimeError(
+                "Production requires a non-default MINIO_SECRET_KEY of at least 12 characters"
+            )
 
 
 def create_app(config_object=None) -> Flask:
@@ -50,6 +58,7 @@ def create_app(config_object=None) -> Flask:
 
     register_blueprints(app)
     register_error_handlers(app)
+    register_security_headers(app)
 
     @app.before_request
     def require_production_operator_session():
@@ -114,5 +123,41 @@ def register_error_handlers(app: Flask) -> None:
     @app.errorhandler(Exception)
     def unhandled(error):  # pragma: no cover - defensive
         db.session.rollback()
-        app.logger.exception("Unhandled error: %s", error)
-        return jsonify({"error": "internal_server_error", "message": str(error)}), 500
+        error_id = uuid.uuid4().hex[:12]
+        app.logger.exception("Unhandled error [%s]: %s", error_id, error)
+        payload = {"error": "internal_server_error", "error_id": error_id}
+        if expose_error_details(app.config):
+            payload["message"] = str(error)
+        else:
+            payload["message"] = "The request could not be completed."
+        return jsonify(payload), 500
+
+
+def register_security_headers(app: Flask) -> None:
+    """Attach defensive response headers to every response."""
+
+    @app.after_request
+    def apply_security_headers(response):
+        if not app.config.get("SECURITY_HEADERS_ENABLED", True):
+            return response
+        headers = {
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Content-Security-Policy": app.config.get(
+                "CONTENT_SECURITY_POLICY",
+                "default-src 'self'; img-src 'self' data: blob:; "
+                "style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                "connect-src 'self'; font-src 'self' data:; object-src 'none'; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            ),
+        }
+        for name, value in headers.items():
+            response.headers.setdefault(name, value)
+        if request.is_secure or app.config.get("SESSION_COOKIE_SECURE"):
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response

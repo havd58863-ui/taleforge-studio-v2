@@ -15,7 +15,8 @@ client = app.test_client()
 CHECKS = [
     ("GET", "/", 200),
     ("GET", "/catalog", 200),
-    ("GET", "/dashboard", 200),
+    # The Studio blueprint is PIN-gated, so an anonymous client is redirected.
+    ("GET", "/dashboard", 302),
     ("GET", "/story-demo", 200),
     ("GET", "/api/health", 200),
     ("GET", "/api/ideas", 200),

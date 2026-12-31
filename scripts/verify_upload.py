@@ -20,15 +20,15 @@ import requests
 from pathlib import Path
 from typing import Dict, List, Set
 
-EXPECTED_CORE_TOTAL = 248
+EXPECTED_CORE_TOTAL = 256
 
 # Directories whose file count must match exactly.
 EXPECTED_BY_DIR: Dict[str, int] = {
-    "app": 96,
+    "app": 99,
     "scripts": 36,
     "docs": 21,
     "assets": 21,
-    "tests": 29,
+    "tests": 34,
     ".github": 9,
     "kaggle": 10,
     "training": 2,

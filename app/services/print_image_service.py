@@ -23,6 +23,12 @@ from PIL import Image, ImageOps
 from app.services.image_fit_service import ImageFitService
 from app.services.page_layout_service import PageLayoutSpec
 from app.services.quality_service import QualityService
+from app.services.storage_paths import (
+    AllowedRoots,
+    authorize_existing,
+    authorize_output,
+    normalize_allowed_roots,
+)
 
 MM_PER_INCH = 25.4
 
@@ -43,8 +49,22 @@ class PrintImageService:
         allow_upscale: bool = True,
         cmyk: bool = False,
         icc_profile: Optional[str] = None,
+        *,
+        allowed_root: AllowedRoots,
     ) -> Dict[str, Any]:
-        source = Path(source_image)
+        """Upscale, fit and gate one page.
+
+        ``allowed_root`` is mandatory: this method opens and overwrites image
+        files, so the caller must name the storage directories that own them.
+        A sequence is accepted because artwork can live in the private
+        reference tree while the prepared page lands in the output tree.
+        """
+        roots = normalize_allowed_roots(allowed_root)
+        source = authorize_existing(source_image, roots)
+        target = authorize_output(
+            output_path or str(source.with_name(f"{source.stem}.print.png")), roots
+        )
+
         target_w, target_h = layout.page_px
         try:
             with Image.open(source) as probe:
@@ -63,7 +83,7 @@ class PrintImageService:
                 )
             working, upscale_used = self.upscale(source, target_w, target_h)
 
-        output = Path(output_path or source.with_name(f"{source.stem}.print.png"))
+        output = target
         edges = getattr(layout, "bleed_edges_mm", {})
         fitted = ImageFitService.fit_to_page(
             str(working),
