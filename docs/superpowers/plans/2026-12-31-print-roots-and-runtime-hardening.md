@@ -54,16 +54,38 @@ Plan: route each group through `authorize_existing`/`authorize_output` at the
 service boundary (not a check at the last function), add traversal and symlink
 tests per group, and re-run CodeQL before/after per group.
 
-## P4 — T6 runtime hardening
+## P4 — T6 runtime hardening (first slice landed)
 
 Redis-backed login throttling with a documented behaviour when Redis is
 unreachable, job persistence across restarts using the storage the project
 already has, per-run isolation (`run_id`) so two runs cannot share outputs,
 and lifecycle handling for failure, cancellation and retention.
 
-## P5 — T7 provider contracts
+## P5 — T7 provider contracts (first slice landed)
 
 Contract tests for the image, language and storage providers: auth shape,
 timeouts, status handling, error bodies. A Kaggle CPU smoke path that needs no
 GPU and no credit, and tests that prove a missing credential fails loudly.
 Production model and library revisions stay pinned to immutable revisions.
+
+### Landed in P4
+
+`app/services/login_throttle.py` now runs one counter algorithm over a
+pluggable store: `MemoryStore` (per worker, monotonic clock) and `RedisStore`
+(shared sorted-set window with a TTL). `ResilientStore` degrades to memory and
+logs once when Redis raises, so an outage narrows the limit to one worker
+instead of removing it. The route builds one throttle per app through
+`build_login_throttle(get_redis(), ...)`, and CI installs `redis-server` so the
+shared-window tests run there instead of skipping.
+
+Still open in P4: job cancellation and retention, and per-run output isolation.
+
+### Landed in P5
+
+`tests/test_provider_contracts.py` pins the provider pre-flight: an
+unconfigured LLM refuses before any request, `list_models` stays empty for a
+remote provider, only transient statuses are retried, Kaggle refuses to build a
+config without credentials and never echoes the key, a `KGAT_` key becomes an
+API token without writing a file, and an HF upload without a token reports and
+stops. Still open in P5: recorded request/response shapes for the image
+provider, and a Kaggle CPU smoke path.

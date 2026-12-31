@@ -1,12 +1,22 @@
 """The shared studio PIN must resist brute force and session fixation."""
 from __future__ import annotations
 
+import shutil
+import socket
+import subprocess
+import time
+
 import pytest
 
 from app import create_app
 from app.config import TestingConfig
-from app.routes.studio_routes import _LOGIN_THROTTLE
-from app.services.login_throttle import LoginThrottle
+from app.services.login_throttle import (
+    LoginThrottle,
+    MemoryStore,
+    RedisStore,
+    ResilientStore,
+    build_login_throttle,
+)
 
 PIN = "24681357"
 
@@ -23,10 +33,12 @@ class FakeClock:
 
 
 @pytest.fixture(autouse=True)
-def clean_throttle():
-    _LOGIN_THROTTLE.reset()
+def clean_throttle(app):
+    """Every test starts and ends with an empty window, whatever store is in use."""
     yield
-    _LOGIN_THROTTLE.reset()
+    throttle = app.extensions.get("taleforge_login_throttle")
+    if throttle is not None:
+        throttle.reset()
 
 
 @pytest.fixture()
@@ -87,7 +99,7 @@ def test_throttle_bounds_memory():
     for index in range(200):
         throttle.record_failure(f"ip-{index}")
 
-    assert len(throttle._failures) <= 16
+    assert len(throttle.store._failures) <= 16
 
 
 def test_login_blocks_after_five_wrong_pins(client):
@@ -129,3 +141,129 @@ def test_login_rejects_offsite_next_url(client):
 
     assert response.status_code == 302
     assert "evil.example" not in response.headers["Location"]
+
+
+@pytest.fixture()
+def redis_server():
+    """A real redis-server on a free port, skipped when the binary is absent."""
+    binary = shutil.which("redis-server")
+    if binary is None:
+        pytest.skip("redis-server is not installed in this environment")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+    process = subprocess.Popen(
+        [binary, "--port", str(port), "--save", "", "--appendonly", "no", "--bind", "127.0.0.1"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        import redis
+
+        client = redis.Redis(host="127.0.0.1", port=port, decode_responses=True, socket_connect_timeout=1)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                client.ping()
+                break
+            except Exception:
+                time.sleep(0.05)
+        else:  # pragma: no cover - a server that never answers is an environment fault
+            pytest.fail("redis-server did not start")
+        client.flushdb()
+        yield client
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+class BrokenStore:
+    """Answers like a Redis client after the server went away."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def now(self) -> float:
+        self.calls += 1
+        raise ConnectionError("connection refused")
+
+    def recent(self, key: str, cutoff: float) -> list[float]:
+        self.calls += 1
+        raise ConnectionError("connection refused")
+
+    def add(self, key: str, stamp: float, cutoff: float, ttl: float) -> list[float]:
+        self.calls += 1
+        raise ConnectionError("connection refused")
+
+    def clear(self, key: str) -> None:
+        self.calls += 1
+        raise ConnectionError("connection refused")
+
+    def clear_all(self) -> None:
+        self.calls += 1
+        raise ConnectionError("connection refused")
+
+
+def test_a_dead_redis_degrades_to_memory_instead_of_removing_the_limit():
+    warnings: list[str] = []
+    broken = BrokenStore()
+    store = ResilientStore(broken, MemoryStore(), on_error=lambda error: warnings.append(str(error)))
+    throttle = LoginThrottle(max_attempts=2, window_seconds=60, store=store)
+
+    for _ in range(2):
+        throttle.record_failure("10.0.0.9")
+
+    assert throttle.retry_after("10.0.0.9") > 0
+    assert warnings == ["connection refused"]
+    assert store._degraded is True
+    assert broken.calls == 1, "the broken store is not retried after the first failure"
+
+
+def test_two_workers_share_one_window_through_redis(redis_server):
+    worker_a = LoginThrottle(max_attempts=3, window_seconds=60, store=RedisStore(redis_server, prefix="test-login:"))
+    worker_b = LoginThrottle(max_attempts=3, window_seconds=60, store=RedisStore(redis_server, prefix="test-login:"))
+
+    worker_a.record_failure("10.1.1.1")
+    worker_a.record_failure("10.1.1.1")
+    assert worker_b.retry_after("10.1.1.1") == 0
+
+    worker_b.record_failure("10.1.1.1")
+    assert worker_b.retry_after("10.1.1.1") > 0
+    assert worker_a.retry_after("10.1.1.1") > 0, "the third attempt is refused by both workers"
+
+
+def test_redis_window_expires_and_the_key_carries_a_ttl(redis_server):
+    throttle = LoginThrottle(
+        max_attempts=1, window_seconds=1, store=RedisStore(redis_server, prefix="test-login:")
+    )
+
+    throttle.record_failure("10.2.2.2")
+    assert throttle.retry_after("10.2.2.2") > 0
+    assert 0 < int(redis_server.ttl("test-login:10.2.2.2")) <= 3
+
+    time.sleep(1.2)
+    assert throttle.retry_after("10.2.2.2") == 0
+
+    throttle.record_failure("10.2.2.2")
+    throttle.reset("10.2.2.2")
+    assert redis_server.exists("test-login:10.2.2.2") == 0
+
+
+def test_build_login_throttle_writes_the_window_to_redis(redis_server):
+    throttle = build_login_throttle(redis_server, max_attempts=1, window_seconds=60)
+
+    throttle.record_failure("10.3.3.3")
+
+    assert redis_server.exists("taleforge:login:10.3.3.3") == 1
+    assert throttle.retry_after("10.3.3.3") > 0
+    throttle.reset("10.3.3.3")
+    assert redis_server.exists("taleforge:login:10.3.3.3") == 0
+
+
+def test_build_login_throttle_without_redis_is_process_memory():
+    throttle = build_login_throttle(None, max_attempts=1, window_seconds=60)
+
+    throttle.record_failure("10.4.4.4")
+
+    assert throttle.retry_after("10.4.4.4") > 0
+    assert isinstance(throttle.store, MemoryStore)
