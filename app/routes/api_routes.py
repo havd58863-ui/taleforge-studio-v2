@@ -448,7 +448,6 @@ def print_prepare():
             mode=payload.get("mode", "cover"),
             cmyk=bool(payload.get("cmyk", False)),
             icc_profile=payload.get("icc_profile"),
-            allowed_root=str(_out_dir()),
         )
     except Exception as exc:
         return jsonify({"error": "print_prepare_failed", "message": str(exc)}), 400

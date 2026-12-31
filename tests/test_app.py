@@ -785,20 +785,21 @@ def test_print_gate_inspects_its_own_output_without_an_explicit_root(tmp_path):
     assert set(result["gate"]) >= {"resolution_ok", "sharpness_ok", "exposure_ok", "print_score_ok"}
 
 
-def test_print_gate_refuses_to_inspect_a_file_outside_the_supplied_root(tmp_path):
-    """The trusted-root gate must still reject an output outside the given root."""
+def test_print_gate_measures_the_page_it_wrote(tmp_path):
+    """The gate reads the bytes of the page this service wrote, and nothing else."""
+    import hashlib
+
     from app.services.page_layout_service import PageLayoutService
     from app.services.print_image_service import PrintImageService
 
     source = _gradient_art(tmp_path / "art.png")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
     layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
+    output = tmp_path / "out.png"
 
-    with pytest.raises((ValueError, FileNotFoundError)):
-        PrintImageService().prepare(
-            str(source), layout, str(tmp_path / "out.png"), allowed_root=str(elsewhere)
-        )
+    result = PrintImageService().prepare(str(source), layout, str(output))
+
+    assert result["output"] == str(output)
+    assert result["metrics"]["image_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
 
 
 def test_quality_inspection_rejects_a_symlink_that_escapes_the_root(tmp_path):

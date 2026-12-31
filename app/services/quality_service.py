@@ -281,16 +281,16 @@ class QualityService:
             image_path = str(_locate_inside(resolved_root, parts, image_path))
 
         if payload is None:
-            metrics = QualityService.analyze_image(image_path, page_mm)
-            hashes = QualityService._hashes(image_path)
-            metrics.update(hashes)
-            metrics["image_sha256"] = hashlib.sha256(Path(image_path).read_bytes()).hexdigest()
-        else:
-            metrics = QualityService.analyze_image_bytes(payload, page_mm)
-            with Image.open(io.BytesIO(payload)) as handle:
-                hashes = QualityService._hash_image(handle.convert("RGB"))
-            metrics.update(hashes)
-            metrics["image_sha256"] = hashlib.sha256(payload).hexdigest()
+            # One open, then the bytes the gate measures are the file's own bytes.
+            with Image.open(image_path) as located:
+                located.fp.seek(0)
+                payload = located.fp.read()
+
+        metrics = QualityService.analyze_image_bytes(payload, page_mm)
+        with Image.open(io.BytesIO(payload)) as decoded:
+            hashes = QualityService._hash_image(decoded.convert("RGB"))
+        metrics.update(hashes)
+        metrics["image_sha256"] = hashlib.sha256(payload).hexdigest()
 
         expected = expected_aspect or (page_mm[0] / max(1e-6, page_mm[1]))
         actual_aspect = metrics["width_px"] / max(1, metrics["height_px"])
