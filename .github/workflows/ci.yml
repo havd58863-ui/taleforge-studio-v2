@@ -86,6 +86,12 @@ jobs:
       - name: Full local quality and security verification
         run: python scripts/verify_local.py --security
 
+      - name: Dependency advisory gate
+        run: |
+          pip-audit -r requirements.lock.txt --format=json --output /tmp/audit.json || true
+          python scripts/audit_gate.py --report /tmp/audit.json \
+            --allowlist security/dependency-allowlist.json --strict-allowlist
+
       - name: Build the complete commercial pack
         run: python scripts/produce_full_book.py --demo --no-llm --out output/ci
 

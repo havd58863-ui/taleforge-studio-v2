@@ -1,0 +1,12 @@
+{
+  "note": "Advisories with no fixed release. Each entry records why the exposure is bounded and when it must be re-reviewed; scripts/audit_gate.py fails on an unlisted advisory, an expired entry, or (with --strict-allowlist) an entry that no longer matches.",
+  "entries": [
+    {
+      "package": "pillow",
+      "id": "CVE-2026-137940",
+      "reason": "No fixed release exists: PyPI's latest pillow is 13.0.0, which is what the lock pins. Exposure is image decoding, reached only behind the studio PIN and the 64 MB upload cap; every upload is decoded to a validated RGB buffer before use. Re-check on every pip-audit run and upgrade the moment a fix ships.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-03-31"
+    }
+  ]
+}

@@ -204,12 +204,12 @@ def apply_allowlist(
         if not matches:
             continue
         used.add(index)
+        for alert in matches:
+            remaining.remove(alert)
         if expiry < today:
             expired.extend(matches)
             continue
         allowed.extend(matches)
-        for alert in matches:
-            remaining.remove(alert)
     stale = [entry for index, entry in enumerate(entries) if index not in used]
     return {"allowed": allowed, "blocking": remaining, "expired": expired, "stale": stale}
 
