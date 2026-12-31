@@ -511,6 +511,8 @@ def print_prepare():
         page_type=payload.get("page_type", "full_bleed"),
         bleed_mm=_number(payload, "bleed_mm", 3.0),
     )
+    # Only the two roots this request named: the artwork's and the page's.
+    print_roots = list(dict.fromkeys((_root_for(source, roots), _root_for(destination, roots))))
     result = PrintImageService().prepare(
         str(source),
         layout,
@@ -518,7 +520,7 @@ def print_prepare():
         mode=payload.get("mode", "cover"),
         cmyk=bool(payload.get("cmyk", False)),
         icc_profile=str(icc) if icc else None,
-        allowed_root=str(_root_for(source, roots)),
+        allowed_roots=print_roots,
     )
     return jsonify(result)
 

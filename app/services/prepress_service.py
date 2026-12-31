@@ -206,7 +206,7 @@ class PrepressService:
         mode: str = "cover",
         allow_upscale: bool = True,
         *,
-        allowed_root: AllowedRoots,
+        allowed_roots: AllowedRoots,
     ) -> Dict[str, Any]:
         """Call PrintImageService.prepare, convert to CMYK and enforce TIC."""
         prepared = self.print_images.prepare(
@@ -217,7 +217,7 @@ class PrepressService:
             allow_upscale=allow_upscale,
             cmyk=True,
             icc_profile=self.cmyk_profile,
-            allowed_root=allowed_root,
+            allowed_roots=allowed_roots,
         )
         image_limit = max(0.0, self.tic_limit - TIC_HEADROOM)
         tic = self.enforce_image_tic(prepared["output"], prepared["output"], image_limit)
@@ -235,7 +235,7 @@ class PrepressService:
         bleed_mm: float = KDP_BLEED_MM,
         safe_margin_mm: float = KDP_SAFE_MARGIN_MM,
         *,
-        allowed_root: AllowedRoots,
+        allowed_roots: AllowedRoots,
     ) -> Dict[str, Any]:
         layout = PageLayoutService.build_interior_layout(
             trim_size=trim_size,
@@ -245,7 +245,7 @@ class PrepressService:
             safe_margin_mm=safe_margin_mm,
         )
         return self.prepare_image(
-            source_image, layout, output_path, mode="cover", allowed_root=allowed_root
+            source_image, layout, output_path, mode="cover", allowed_roots=allowed_roots
         )
 
     # ----------------------------------------------------------------- PDF ink

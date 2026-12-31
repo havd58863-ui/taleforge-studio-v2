@@ -181,3 +181,87 @@ def test_export_bundle_is_repeatable_for_the_same_product(tmp_path):
 
     assert Path(first) == Path(second)
     assert (Path(second) / "metadata.json").exists()
+
+
+# ---------------------------------------------------------------- print roots
+def test_print_prepare_accepts_source_and_target_in_different_roots(client, storage):
+    """Artwork may live in the reference tree while the page lands in output."""
+    source = _artwork(storage["REFERENCE_DIR"] / "art" / "page.png")
+    target = storage["OUTPUT_DIR"] / "art" / "page.print.png"
+
+    response = client.post(
+        "/api/print/prepare",
+        json={
+            "source_image": str(source),
+            "output_path": str(target),
+            "trim_size": "US_6_X_9",
+            "page_type": "full_bleed",
+        },
+    )
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert Path(response.get_json()["output"]).is_relative_to(storage["OUTPUT_DIR"].resolve())
+
+
+def test_print_prepare_rejects_a_target_outside_every_root(client, storage, tmp_path):
+    source = _artwork(storage["OUTPUT_DIR"] / "art" / "page.png")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+
+    response = client.post(
+        "/api/print/prepare",
+        json={"source_image": str(source), "output_path": str(outside / "page.png")},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "path_not_allowed"
+
+
+def test_print_prepare_rejects_a_source_symlink_that_escapes_the_root(client, storage, tmp_path):
+    secret = _artwork(tmp_path / "secret.png")
+    link = storage["REFERENCE_DIR"] / "linked.png"
+    link.symlink_to(secret)
+
+    response = client.post("/api/print/prepare", json={"source_image": str(link)})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "path_not_allowed"
+
+
+def test_print_prepare_rejects_a_target_through_a_symlinked_directory(client, storage, tmp_path):
+    source = _artwork(storage["OUTPUT_DIR"] / "art" / "page.png")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (storage["OUTPUT_DIR"] / "escape").symlink_to(outside, target_is_directory=True)
+
+    response = client.post(
+        "/api/print/prepare",
+        json={"source_image": str(source), "output_path": str(storage["OUTPUT_DIR"] / "escape" / "page.png")},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "path_not_allowed"
+
+
+def test_prepare_service_needs_a_root_for_both_sides(storage):
+    """One root is not enough when the source and the target live in different trees."""
+    from app.services.page_layout_service import PageLayoutService
+    from app.services.print_image_service import PrintImageService
+    from app.services.storage_paths import PathNotAllowed
+
+    source = _artwork(storage["REFERENCE_DIR"] / "art" / "page.png")
+    target = storage["OUTPUT_DIR"] / "art" / "page.print.png"
+    layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
+
+    with pytest.raises(PathNotAllowed):
+        PrintImageService().prepare(
+            str(source), layout, str(target), allowed_roots=(str(storage["REFERENCE_DIR"]),)
+        )
+
+    result = PrintImageService().prepare(
+        str(source),
+        layout,
+        str(target),
+        allowed_roots=(str(storage["REFERENCE_DIR"]), str(storage["OUTPUT_DIR"])),
+    )
+    assert Path(result["output"]) == target.resolve()

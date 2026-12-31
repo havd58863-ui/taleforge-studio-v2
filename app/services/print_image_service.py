@@ -50,16 +50,17 @@ class PrintImageService:
         cmyk: bool = False,
         icc_profile: Optional[str] = None,
         *,
-        allowed_root: AllowedRoots,
+        allowed_roots: AllowedRoots,
     ) -> Dict[str, Any]:
         """Upscale, fit and gate one page.
 
-        ``allowed_root`` is mandatory: this method opens and overwrites image
-        files, so the caller must name the storage directories that own them.
-        A sequence is accepted because artwork can live in the private
-        reference tree while the prepared page lands in the output tree.
+        ``allowed_roots`` is mandatory and names every storage directory this
+        call may touch. The source and the destination are authorized
+        separately against that set, because artwork usually lives in the
+        private reference tree while the prepared page lands in the output
+        tree — one shared root would reject that legitimate pairing.
         """
-        roots = normalize_allowed_roots(allowed_root)
+        roots = normalize_allowed_roots(allowed_roots)
         source = authorize_existing(source_image, roots)
         target = authorize_output(
             output_path or str(source.with_name(f"{source.stem}.print.png")), roots
@@ -110,8 +111,11 @@ class PrintImageService:
         # bytes already in hand: no path derived from the request is handed to the
         # quality service, which keeps every filesystem decision inside this call.
         with Image.open(final_path) as written:
-            written.fp.seek(0)
-            page_bytes = written.fp.read()
+            handle = written.fp
+            if handle is None:  # PIL keeps the stream for file-backed images
+                raise ValueError(f"{final_path} has no readable stream")
+            handle.seek(0)
+            page_bytes = handle.read()
         gate = QualityService.evaluate_image(
             Path(final_path).name,
             page_mm=(layout.page_width_mm, layout.page_height_mm),

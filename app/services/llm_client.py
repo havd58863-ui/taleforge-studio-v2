@@ -210,8 +210,8 @@ class LLMClient:
         """List installed Ollama models from the native ``/api/tags`` endpoint."""
         if self.provider != "ollama":
             return []
-        # B113 is narrowly waived because the timeout is hard-capped and regression-tested.
-        response = requests.get(f"{self.base_url}/api/tags", timeout=min(self.timeout, 15))  # nosec B113
+        model_list_timeout = min(self.timeout, 15)
+        response = requests.get(f"{self.base_url}/api/tags", timeout=model_list_timeout)
         response.raise_for_status()
         data = response.json()
         return [

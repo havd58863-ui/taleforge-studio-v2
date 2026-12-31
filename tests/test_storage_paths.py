@@ -202,7 +202,7 @@ def test_prepress_and_render_thread_trusted_roots(tmp_path):
         PrepressService().prepare_image(str(source), layout, str(tmp_path / "out.png"))
     with pytest.raises(PathNotAllowed):
         PrepressService().prepare_image(
-            str(source), layout, str(tmp_path / "out.png"), allowed_root=str(tmp_path / "elsewhere")
+            str(source), layout, str(tmp_path / "out.png"), allowed_roots=str(tmp_path / "elsewhere")
         )
 
     roots = _image_roots(tmp_path / "out")

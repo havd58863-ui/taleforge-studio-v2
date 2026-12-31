@@ -30,9 +30,10 @@ def main() -> int:
 
     create_app()
     layout = PageLayoutService.build_layout(trim_size=args.trim, page_type=args.page_type)
-    # The CLI operator names the file explicitly; its own directory is the
-    # storage root for this one-off print preparation.
-    allowed_root = str(Path(args.image).resolve().parent)
+    # The CLI operator names both files explicitly, so their directories are
+    # the storage roots for this one-off print preparation.
+    image_dir = Path(args.image).resolve().parent
+    output_dir = Path(args.out).resolve().parent if args.out else image_dir
     result = PrintImageService().prepare(
         args.image,
         layout,
@@ -40,7 +41,7 @@ def main() -> int:
         mode=args.mode,
         cmyk=args.cmyk,
         icc_profile=args.icc,
-        allowed_root=allowed_root,
+        allowed_roots=list(dict.fromkeys((image_dir, output_dir))),
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["passed"] else 1

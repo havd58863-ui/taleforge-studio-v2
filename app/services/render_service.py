@@ -305,7 +305,7 @@ class RenderService:
                 prepared_front = prepress.prepare_cover_panel(
                     front_image, "front", str(self.output_dir / "prepress" / "cover_front.jpg"),
                     trim_size=trim_size, bleed_mm=bleed_mm,
-                    allowed_root=_image_roots(self.output_dir),
+                    allowed_roots=_image_roots(self.output_dir),
                 )
                 front_image = prepared_front["output"]
                 prepress_info["front"] = prepared_front
@@ -313,7 +313,7 @@ class RenderService:
                 prepared_back = prepress.prepare_cover_panel(
                     back_image, "back", str(self.output_dir / "prepress" / "cover_back.jpg"),
                     trim_size=trim_size, bleed_mm=bleed_mm,
-                    allowed_root=_image_roots(self.output_dir),
+                    allowed_roots=_image_roots(self.output_dir),
                 )
                 back_image = prepared_back["output"]
                 prepress_info["back"] = prepared_back
@@ -1177,7 +1177,7 @@ class RenderService:
                 output = self.output_dir / "prepress" / f"wide_{Path(image_path).stem}.jpg"
                 cache[key] = prepress.prepare_image(
                     image_path, wide_layout, str(output), mode="cover",
-                    allowed_root=_image_roots(self.output_dir),
+                    allowed_roots=_image_roots(self.output_dir),
                 )["output"]
             return cache[key]
         key = (resolved, layout.outer_side)
@@ -1185,7 +1185,7 @@ class RenderService:
             output = self.output_dir / "prepress" / f"{Path(image_path).stem}_{layout.outer_side}.jpg"
             cache[key] = prepress.prepare_image(
                 image_path, layout, str(output), mode="cover",
-                allowed_root=_image_roots(self.output_dir),
+                allowed_roots=_image_roots(self.output_dir),
             )["output"]
         return cache[key]
 

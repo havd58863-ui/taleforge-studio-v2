@@ -490,7 +490,7 @@ def test_print_prepare_upscales_and_reports_a_gate(tmp_path):
 
     layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
     result = PrintImageService().prepare(
-        str(source), layout, str(tmp_path / "out.png"), allowed_root=str(tmp_path)
+        str(source), layout, str(tmp_path / "out.png"), allowed_roots=str(tmp_path)
     )
     assert result["upscaled"]
     assert result["output_px"]["width"] >= int(layout.page_px[0] * 0.98)
@@ -783,7 +783,7 @@ def test_print_gate_inspects_the_page_it_wrote_inside_the_supplied_root(tmp_path
     layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
 
     result = PrintImageService().prepare(
-        str(source), layout, str(tmp_path / "out.png"), allowed_root=str(tmp_path)
+        str(source), layout, str(tmp_path / "out.png"), allowed_roots=str(tmp_path)
     )
 
     assert set(result["gate"]) >= {"resolution_ok", "sharpness_ok", "exposure_ok", "print_score_ok"}
@@ -801,7 +801,7 @@ def test_print_gate_measures_the_page_it_wrote(tmp_path):
     output = tmp_path / "out.png"
 
     result = PrintImageService().prepare(
-        str(source), layout, str(output), allowed_root=str(tmp_path)
+        str(source), layout, str(output), allowed_roots=str(tmp_path)
     )
 
     assert result["output"] == str(output)
