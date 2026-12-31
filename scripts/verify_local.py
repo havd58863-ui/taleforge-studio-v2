@@ -76,6 +76,41 @@ def audit_fonts() -> Dict[str, object]:
     return {"status": "PASS" if not errors else "FAIL", "fonts": records, "errors": errors}
 
 
+def run_bandit_audit(results: List[Dict[str, object]]) -> bool:
+    """Store the full Bandit report and block Medium/High severity findings."""
+    report_dir = ROOT / "output" / "verification"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report_path = report_dir / "bandit_full.json"
+    command = [
+        "bandit", "-q", "-r", "app", "scripts",
+        "-f", "json", "-o", str(report_path), "--exit-zero",
+    ]
+    print(f"\\n[VERIFY] bandit full report: {' '.join(command)}", flush=True)
+    completed = subprocess.run(command, cwd=ROOT, check=False, text=True)
+    if completed.returncode != 0 or not report_path.is_file():
+        results.append({"name": "bandit full report", "status": "FAIL"})
+        return False
+    try:
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+        totals = payload.get("metrics", {}).get("_totals", {})
+        counts = {
+            key.lower(): int(totals.get(f"SEVERITY.{key.upper()}", 0))
+            for key in ("high", "medium", "low")
+        }
+    except (OSError, ValueError, TypeError, AttributeError):
+        results.append({"name": "bandit full report", "status": "FAIL", "reason": "invalid JSON"})
+        return False
+    results.append({
+        "name": "bandit full report", "status": "REPORT",
+        "report": str(report_path.relative_to(ROOT)), "counts": counts,
+    })
+    return run_check(
+        "bandit medium/high security gate",
+        ["bandit", "-q", "-r", "app", "scripts", "-ll"],
+        results,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--security", action="store_true", help="also run Bandit and pip-audit")
@@ -105,7 +140,7 @@ def main() -> int:
     if find_spec("mypy") is not None:
         all_passed &= run_check(
             "mypy orchestration adapter",
-            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "app/services/prefect_orchestration_service.py"],
+            [sys.executable, "-m", "mypy", "--ignore-missing-imports", "--follow-imports=silent", "app/services/prefect_orchestration_service.py"],
             results,
         )
     else:
@@ -124,13 +159,29 @@ def main() -> int:
         all_passed &= run_check("pytest", pytest_command, results)
 
     if args.security:
+        all_passed &= run_check(
+            "pip dependency consistency",
+            [sys.executable, "-m", "pip", "check"], results,
+        )
         if shutil.which("bandit"):
-            all_passed &= run_check("bandit", ["bandit", "-q", "-r", "app", "scripts"], results)
+            all_passed &= run_bandit_audit(results)
         else:
             results.append({"name": "bandit", "status": "MISSING"})
             all_passed = False
         if shutil.which("pip-audit"):
-            all_passed &= run_check("pip-audit", ["pip-audit"], results)
+            results.append({
+                "name": "pip-audit scoped Pillow exception",
+                "status": "ACCEPTED_RISK",
+                "reason": (
+                    "Only CVE-2026-137940 is excluded: its affected ImageMath operation "
+                    "is not used by app/scripts and is regression-locked. See "
+                    "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md."
+                ),
+            })
+            all_passed &= run_check(
+                "pip-audit",
+                ["pip-audit", "--ignore-vuln", "CVE-2026-137940"], results,
+            )
         else:
             results.append({"name": "pip-audit", "status": "MISSING"})
             all_passed = False

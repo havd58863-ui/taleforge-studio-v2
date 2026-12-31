@@ -612,6 +612,7 @@ class ArtPipelineService:
             reference_result = self.engine.generate_with_quality(
                 reference_prompt,
                 str(ref_path),
+                allowed_root=str(output.resolve()),
                 seed=seed_base - 1,
                 page_mm=(
                     self.engine.reference_size / 300 * 25.4,
@@ -655,6 +656,7 @@ class ArtPipelineService:
                 result = self.engine.generate_with_quality(
                     prompt,
                     str(output / filename),
+                    allowed_root=str(output.resolve()),
                     seed=int(item["seed"]),
                     reference_image_path=scene_reference,
                     ip_adapter_scale=item.get("ip_adapter_scale"),
@@ -702,6 +704,7 @@ class ArtPipelineService:
                 result = self.engine.generate_with_quality(
                     cover_prompt,
                     str(output / "cover_wrap.png"),
+                    allowed_root=str(output.resolve()),
                     seed=int(cover_prompt["seed"]),
                     reference_image_path=cover_reference,
                     ip_adapter_scale=cover_prompt.get("ip_adapter_scale"),

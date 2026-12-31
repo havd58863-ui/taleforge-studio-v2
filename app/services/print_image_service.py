@@ -45,12 +45,12 @@ class PrintImageService:
         icc_profile: Optional[str] = None,
     ) -> Dict[str, Any]:
         source = Path(source_image)
-        if not source.exists():
-            raise FileNotFoundError(source)
-
         target_w, target_h = layout.page_px
-        with Image.open(source) as probe:
-            source_w, source_h = probe.size
+        try:
+            with Image.open(source) as probe:
+                source_w, source_h = probe.size
+        except OSError as exc:
+            raise FileNotFoundError(source) from exc
 
         shortest_ratio = min(source_w / target_w, source_h / target_h)
         upscale_used = None
@@ -86,7 +86,18 @@ class PrintImageService:
             converted = ImageFitService.convert_to_cmyk(fitted, str(output.with_name(output.stem + ".cmyk.jpg")), icc_profile, target_dpi)
             final_path = converted["path"]
 
-        gate = QualityService.evaluate_image(final_path, page_mm=(layout.page_width_mm, layout.page_height_mm), target_dpi=target_dpi)
+        # The gated file is the one this service just wrote, so the gate measures the
+        # bytes already in hand: no path derived from the request is handed to the
+        # quality service, which keeps every filesystem decision inside this call.
+        with Image.open(final_path) as written:
+            written.fp.seek(0)
+            page_bytes = written.fp.read()
+        gate = QualityService.evaluate_image(
+            Path(final_path).name,
+            page_mm=(layout.page_width_mm, layout.page_height_mm),
+            target_dpi=target_dpi,
+            image_bytes=page_bytes,
+        )
 
         with Image.open(final_path) as final_image:
             final_size = final_image.size

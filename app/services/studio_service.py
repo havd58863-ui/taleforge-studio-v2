@@ -37,6 +37,7 @@ from app.services.story_director_service import Beat, StoryBrief, StoryDirectorS
 from app.services.story_ingest_service import StoryIngestError, StoryIngestService
 from app.services.story_writer_service import StoryWriterService
 from app.services.visual_style_bible_service import VisualStyleBibleService
+from app.services.visual_review_service import VisualReviewService
 from app.services import language_policy
 
 PROJECT_FILE = "project.json"
@@ -91,14 +92,20 @@ class StudioService:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _project_dir(self, project_id: str) -> Path:
-        if not SAFE_PROJECT.fullmatch(project_id or ""):
+        safe_project_id = secure_filename(project_id or "")
+        if (
+            not safe_project_id
+            or safe_project_id != project_id
+            or not SAFE_PROJECT.fullmatch(safe_project_id)
+        ):
             raise StudioError("invalid_project", "invalid project id")
-        target = (self.root / project_id).resolve()
-        if target.parent != self.root.resolve():
+        root = os.path.realpath(self.root)
+        target = os.path.realpath(os.path.join(root, safe_project_id))
+        if not target.startswith(root + os.sep):
             raise StudioError("invalid_project", "project escapes the studio folder")
-        if not target.exists():
+        if not os.path.isdir(target):
             raise StudioError("project_not_found", "project not found", 404)
-        return target
+        return Path(target)
 
     def _public_project(self, project_dir: Path) -> Dict[str, Any]:
         meta_path = project_dir / PROJECT_FILE
@@ -776,8 +783,12 @@ class StudioService:
             }
             if path:
                 try:
+                    safe_image_name = secure_filename(path.name)
+                    if not safe_image_name or safe_image_name != path.name:
+                        raise StudioError("invalid_image_path", "unsafe image filename")
                     quality = QualityService.evaluate_image(
-                        str(path),
+                        safe_image_name,
+                        allowed_root=str((project_dir / "art").resolve(strict=True)),
                         page_mm=page_mm,
                         reference_image_path=str(reference) if reference.exists() else None,
                         reference_required=False,
@@ -805,8 +816,12 @@ class StudioService:
             }
             if path.exists():
                 try:
+                    safe_image_name = secure_filename(path.name)
+                    if not safe_image_name or safe_image_name != path.name:
+                        raise StudioError("invalid_image_path", "unsafe image filename")
                     quality = QualityService.evaluate_image(
-                        str(path),
+                        safe_image_name,
+                        allowed_root=str((project_dir / "art").resolve(strict=True)),
                         page_mm=page_mm,
                         reference_image_path=str(reference) if reference.exists() else None,
                     )
@@ -1369,26 +1384,59 @@ class StudioService:
             1 for item in prompts.get("items") or []
             if item.get("image") is None and not item.get("skipped") and item.get("spec")
         )
+        story_pages = list(book.get("pages") or [])
+        page_images = VisualReviewService._manifest_images(
+            art_dir, str(prompts_path) if prompts_path.is_file() else None
+        )
+        expected_story_pages = len(story_pages)
+        story_image_paths = [
+            str((art_dir / page_images[int(page.get("page", index) or index)]).resolve())
+            if int(page.get("page", index) or index) in page_images
+            and (art_dir / page_images[int(page.get("page", index) or index)]).is_file()
+            else None
+            for index, page in enumerate(story_pages, start=1)
+        ]
+        generated_story_pages = sum(path is not None for path in story_image_paths)
         missing_art = max(
             len(prompts.get("failed_pages") or []) + len(prompts.get("failed_covers") or []),
             missing_items,
+            expected_story_pages - generated_story_pages,
         )
+        covers = prompts.get("covers") or {}
+
+        def cover_exists(side: str) -> bool:
+            entry = covers.get(side) or {}
+            image = entry.get("image") if isinstance(entry, dict) else entry
+            image_path = image.get("path") if isinstance(image, dict) else image
+            if not image_path:
+                return False
+            candidate = Path(str(image_path))
+            return candidate.is_file() or (art_dir / candidate).is_file()
+
+        covers_complete = all(cover_exists(side) for side in ("front", "back"))
         payload = {
             "reference_sheet": (reference_data.get("sheet") or {}).get("path"),
             "reference_manifest": str(reference_manifest),
-            "covers": prompts.get("covers") or {},
+            "covers": covers,
+            "covers_complete": covers_complete,
             "images": [str(path) for path in image_files],
+            "expected_story_pages": expected_story_pages,
+            "generated_story_pages": generated_story_pages,
+            "story_images": story_image_paths,
+            "scene_alignment_path": (
+                str(scene_alignment_path.resolve()) if scene_alignment_path.is_file() else ""
+            ),
             "missing": missing_art,
             "provider": provider,
             "placeholder": not bool(provider.get("available")),
             "scene_alignment": scene_alignment,
             "visual_style_bible": {
-                "path": str(style_path) if style_path.exists() else "",
+                "path": str(style_path.resolve()) if style_path.is_file() else "",
                 "fingerprint": style_data.get("fingerprint"),
                 "passed": bool(style_data) and not VisualStyleBibleService.validate(style_data),
             },
             "shot_plan": {
-                "path": str(plan_path) if plan_path.exists() else "",
+                "path": str(plan_path.resolve()) if plan_path.is_file() else "",
                 "passed": bool(plan_data.get("passed")),
                 "distribution": plan_data.get("distribution") or {},
                 "close_up_budget": plan_data.get("close_up_budget"),

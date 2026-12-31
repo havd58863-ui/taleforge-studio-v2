@@ -226,15 +226,15 @@ def test_quality_gate_measures_real_images(tmp_path):
 
     Image.new("RGB", (300, 400), "#FFFFFF").save(blank)
 
-    good = QualityService.evaluate_image(str(sharp))
+    good = QualityService.evaluate_image(Path(sharp).name, allowed_root=str(tmp_path))
     assert good["passed"] is True
     assert good["metrics"]["effective_dpi"] >= 300
 
-    soft = QualityService.evaluate_image(str(blurry))
+    soft = QualityService.evaluate_image(Path(blurry).name, allowed_root=str(tmp_path))
     assert soft["passed"] is False
     assert soft["gate"]["sharpness_ok"] is False
 
-    empty = QualityService.evaluate_image(str(blank))
+    empty = QualityService.evaluate_image(Path(blank).name, allowed_root=str(tmp_path))
     assert empty["passed"] is False
     assert empty["gate"]["resolution_ok"] is False
 
@@ -759,3 +759,60 @@ def test_coloring_book_pdf_has_title_page_plus_art(tmp_path):
     path = renderer.render_coloring_book_pdf(pages, "cb.pdf", "Coloring Book")
     assert Path(path).exists()
     assert renderer.last_layout_report["coloring"] is True
+
+
+def _gradient_art(path: Path, size=(700, 1000)) -> Path:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", size, (235, 220, 195))
+    draw = ImageDraw.Draw(image)
+    for step in range(0, size[0], 40):
+        draw.line([(step, 0), (size[0] - step, size[1])], fill=(60 + step % 150, 90, 120), width=6)
+    image.save(path)
+    return path
+
+
+def test_print_gate_inspects_its_own_output_without_an_explicit_root(tmp_path):
+    """prepare() writes the page it then gates; it must trust that output itself."""
+    from app.services.page_layout_service import PageLayoutService
+    from app.services.print_image_service import PrintImageService
+
+    source = _gradient_art(tmp_path / "art.png")
+    layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
+
+    result = PrintImageService().prepare(str(source), layout, str(tmp_path / "out.png"))
+
+    assert set(result["gate"]) >= {"resolution_ok", "sharpness_ok", "exposure_ok", "print_score_ok"}
+
+
+def test_print_gate_measures_the_page_it_wrote(tmp_path):
+    """The gate reads the bytes of the page this service wrote, and nothing else."""
+    import hashlib
+
+    from app.services.page_layout_service import PageLayoutService
+    from app.services.print_image_service import PrintImageService
+
+    source = _gradient_art(tmp_path / "art.png")
+    layout = PageLayoutService.build_layout(trim_size="US_6_X_9", page_type="full_bleed")
+    output = tmp_path / "out.png"
+
+    result = PrintImageService().prepare(str(source), layout, str(output))
+
+    assert result["output"] == str(output)
+    assert result["metrics"]["image_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
+
+
+def test_quality_inspection_rejects_a_symlink_that_escapes_the_root(tmp_path):
+    """A symlink inside the root must not become a way to read outside it."""
+    from PIL import Image
+
+    from app.services.quality_service import QualityService
+
+    root = tmp_path / "root"
+    root.mkdir()
+    secret = tmp_path / "secret.png"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(secret)
+    (root / "link.png").symlink_to(secret)
+
+    with pytest.raises((ValueError, FileNotFoundError)):
+        QualityService.evaluate_image("link.png", allowed_root=str(root))

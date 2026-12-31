@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from hf_revision import resolve_hf_revision
+
 DEFAULT_PATH = Path(os.getenv("TALEFORGE_LESSONS_PATH", "production_lessons.json"))
 MAX_ENTRIES = 50
 
@@ -109,11 +111,17 @@ class ProductionLessonsService:
             try:
                 from huggingface_hub import hf_hub_download
 
+                revision = resolve_hf_revision(
+                    "HF_PRODUCTION_LESSONS_REVISION",
+                    repo_id=self.repo_id,
+                    repo_type="dataset",
+                )
                 downloaded = hf_hub_download(
                     repo_id=self.repo_id,
                     filename=self.filename,
                     repo_type="dataset",
                     token=os.getenv("HF_TOKEN"),
+                    revision=revision,
                 )
                 payload = json.loads(Path(downloaded).read_text(encoding="utf-8"))
                 if isinstance(payload, dict):
@@ -134,6 +142,8 @@ class ProductionLessonsService:
         opening_counts: Counter = Counter()
         ending_counts: Counter = Counter()
         page_turn_counts: Counter = Counter()
+        narrative_form_counts: Counter = Counter()
+        recent_narrative_forms: List[str] = []
         gaps: List[str] = []
         craft: List[float] = []
         editorial: List[float] = []
@@ -178,6 +188,12 @@ class ProductionLessonsService:
             for pattern in entry.get("page_turn_patterns") or []:
                 if str(pattern).strip():
                     page_turn_counts[str(pattern).strip()] += 1
+            form = str(entry.get("narrative_form", "") or "").strip()
+            if form:
+                narrative_form_counts[form] += 1
+                if form in recent_narrative_forms:
+                    recent_narrative_forms.remove(form)
+                recent_narrative_forms.append(form)
             gap = str(entry.get("market_gap", "") or "").strip()
             if gap and gap not in gaps:
                 gaps.append(gap)
@@ -192,6 +208,8 @@ class ProductionLessonsService:
         return {
             "entries": len(entries),
             "recent_gaps": gaps[-5:],
+            "recent_narrative_forms": list(reversed(recent_narrative_forms[-4:])),
+            "narrative_form_counts": dict(narrative_form_counts),
             "recurring_warnings": [
                 {"code": code, "count": count}
                 for code, count in warning_counts.most_common(8)
@@ -250,6 +268,11 @@ class ProductionLessonsService:
             )
         if summary["recent_gaps"]:
             lines.append("Market gaps already used recently: " + "; ".join(summary["recent_gaps"]))
+        if summary["recent_narrative_forms"]:
+            lines.append(
+                "Recent narrative forms (vary the next story when its premise allows): "
+                + ", ".join(summary["recent_narrative_forms"])
+            )
         if summary["successful_openings"]:
             lines.append(
                 "Successful opening patterns from previous books: "
@@ -435,6 +458,10 @@ class ProductionLessonsService:
 
         return {
             "title": book.get("title") or release_report.get("title"),
+            "narrative_form": (
+                (book.get("brief") or {}).get("narrative_form")
+                or (book.get("idea") or {}).get("narrative_form")
+            ),
             "market_gap": (
                 (book.get("idea") or {}).get("selected_gap", {}).get("trope")
                 if isinstance((book.get("idea") or {}).get("selected_gap"), dict)

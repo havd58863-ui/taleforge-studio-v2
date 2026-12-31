@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import math
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Union
@@ -11,6 +13,10 @@ import numpy as np
 from PIL import Image
 
 MM_PER_INCH = 25.4
+_SAFE_IMAGE_FILENAME = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.(?:png|jpe?g|webp|bmp|tiff?)$",
+    re.IGNORECASE,
+)
 
 WEIGHTS = {
     "character_consistency": 0.25,
@@ -42,6 +48,43 @@ class QualityScore:
         return self.overall >= 88 and (
             self.character_consistency is None or self.character_consistency >= 85
         )
+
+
+def _relative_image_parts(image_path: object) -> tuple:
+    """Validate a caller-supplied image name.
+
+    Only a bare image filename is accepted: no directory separator, no
+    traversal, no absolute path and no platform-specific separator.
+    """
+    if not isinstance(image_path, str) or not image_path:
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    if image_path.startswith(("/", "~")) or "\\" in image_path or ":" in image_path:
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    if "/" in image_path or not _SAFE_IMAGE_FILENAME.fullmatch(image_path):
+        raise ValueError("image path must be a safe filename inside the trusted root")
+    return (image_path,)
+
+
+def _locate_inside(root: Path, parts: tuple, requested: str) -> Path:
+    """Walk ``root`` by listing it, so no caller text is ever opened as a path."""
+    current = root
+    for part in parts:
+        if not current.is_dir():
+            raise FileNotFoundError(requested)
+        match = None
+        for entry in current.iterdir():
+            if entry.name == part:
+                match = entry
+                break
+        if match is None:
+            raise FileNotFoundError(requested)
+        current = match
+    target = current.resolve()
+    if not target.is_relative_to(root):
+        raise ValueError("image path is outside the trusted root")
+    if not target.is_file():
+        raise FileNotFoundError(requested)
+    return target
 
 
 class QualityService:
@@ -76,8 +119,17 @@ class QualityService:
     def analyze_image(image_path: str, page_mm: tuple = (152.4, 228.6)) -> Dict[str, Any]:
         """Measure sharpness, contrast, exposure and resolution of a rendered illustration."""
         with Image.open(image_path) as handle:
-            image = handle.convert("RGB")
-            width, height = image.size
+            return QualityService._measure(handle.convert("RGB"), page_mm)
+
+    @staticmethod
+    def analyze_image_bytes(data: bytes, page_mm: tuple = (152.4, 228.6)) -> Dict[str, Any]:
+        """Measure an illustration supplied as bytes, without touching the filesystem."""
+        with Image.open(io.BytesIO(data)) as handle:
+            return QualityService._measure(handle.convert("RGB"), page_mm)
+
+    @staticmethod
+    def _measure(image: Image.Image, page_mm: tuple = (152.4, 228.6)) -> Dict[str, Any]:
+        width, height = image.size
         arr = np.asarray(image, dtype=np.float32)
         gray = arr.mean(axis=2)
 
@@ -115,13 +167,15 @@ class QualityService:
     @staticmethod
     def _hashes(image_path: str) -> Dict[str, str]:
         with Image.open(image_path) as handle:
-            image = handle.convert("RGB")
-            gray = image.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
-            arr = np.asarray(gray, dtype=np.uint8)
-            threshold = float(arr.mean())
-            bits = "".join("1" if pixel > threshold else "0" for pixel in arr.flatten())
-            content = hashlib.sha256(arr.tobytes()).hexdigest()
-        return {"content_hash": content, "perceptual_hash": bits}
+            return QualityService._hash_image(handle.convert("RGB"))
+
+    @staticmethod
+    def _hash_image(image: Image.Image) -> Dict[str, str]:
+        gray = image.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
+        arr = np.asarray(gray, dtype=np.uint8)
+        threshold = float(arr.mean())
+        bits = "".join("1" if pixel > threshold else "0" for pixel in arr.flatten())
+        return {"content_hash": hashlib.sha256(arr.tobytes()).hexdigest(), "perceptual_hash": bits}
 
     @staticmethod
     def compare_to_reference(image_path: str, reference_path: str) -> Dict[str, Any]:
@@ -195,19 +249,48 @@ class QualityService:
         reference_required: bool = False,
         min_reference_similarity: float = 0.55,
         vision_similarity: Optional[Callable[[str, str], float]] = None,
+        allowed_root: Optional[str] = None,
+        image_bytes: Optional[bytes] = None,
     ) -> Dict[str, Any]:
         """Measure a real illustration and return an explicit pass/fail gate.
 
-        No score is invented. Resolution, aspect, sharpness, contrast, brightness,
-        clipping and duplicates are measured from pixels. Character consistency is
-        the measured similarity to the reference sheet (or an optional vision judge).
+        When an API supplies a storage root, the canonical image path is checked
+        against that root here as well as at the HTTP boundary. This keeps the
+        file-opening service safe even if a future caller forgets route validation.
         """
-        if not Path(image_path).exists():
-            raise FileNotFoundError(image_path)
+        payload: Optional[bytes] = None
+        if image_bytes is not None:
+            # A caller that already holds the bytes — every HTTP route does, after
+            # its own path authorization — passes them instead of a path, so this
+            # method never opens anything on behalf of the request.
+            if not isinstance(image_bytes, (bytes, bytearray)) or not image_bytes:
+                raise ValueError("image bytes are empty")
+            payload = bytes(image_bytes)
+            if not isinstance(image_path, str) or not image_path:
+                raise ValueError("image path must be a safe filename inside the trusted root")
+        else:
+            if not allowed_root:
+                raise ValueError("a trusted root is required for image inspection")
+            parts = _relative_image_parts(image_path)
+            try:
+                resolved_root = Path(allowed_root).resolve(strict=True)
+                if not resolved_root.is_dir():
+                    raise FileNotFoundError(str(resolved_root))
+            except (OSError, RuntimeError) as exc:
+                raise FileNotFoundError(image_path) from exc
+            image_path = str(_locate_inside(resolved_root, parts, image_path))
 
-        metrics = QualityService.analyze_image(image_path, page_mm)
-        hashes = QualityService._hashes(image_path)
+        if payload is None:
+            # One open, then the bytes the gate measures are the file's own bytes.
+            with Image.open(image_path) as located:
+                located.fp.seek(0)
+                payload = located.fp.read()
+
+        metrics = QualityService.analyze_image_bytes(payload, page_mm)
+        with Image.open(io.BytesIO(payload)) as decoded:
+            hashes = QualityService._hash_image(decoded.convert("RGB"))
         metrics.update(hashes)
+        metrics["image_sha256"] = hashlib.sha256(payload).hexdigest()
 
         expected = expected_aspect or (page_mm[0] / max(1e-6, page_mm[1]))
         actual_aspect = metrics["width_px"] / max(1, metrics["height_px"])

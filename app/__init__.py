@@ -3,16 +3,40 @@ from __future__ import annotations
 
 import os
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, redirect, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config
 from .extensions import db, init_redis
 
 
+def _is_production(config) -> bool:
+    return str(config.get("APP_ENV", "development")).strip().lower() in {"production", "prod"}
+
+
+def _validate_production_config(config) -> None:
+    """Fail closed rather than running a production instance with development credentials."""
+    if not _is_production(config):
+        return
+    secret_key = str(config.get("SECRET_KEY") or "")
+    if (
+        len(secret_key) < 32
+        or secret_key in {"dev-secret-key", "change-me-in-production"}
+    ):
+        raise RuntimeError(
+            "Production requires a non-default SECRET_KEY containing at least 32 characters"
+        )
+    pin = str(config.get("TALEFORGE_ACCESS_PIN") or "").strip()
+    if len(pin) < 8:
+        raise RuntimeError(
+            "Production requires TALEFORGE_ACCESS_PIN containing at least 8 characters"
+        )
+
+
 def create_app(config_object=None) -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_object or Config)
+    _validate_production_config(app.config)
     # Tailscale Serve forwards X-Forwarded-Proto/Host; trusting them keeps URLs
     # and secure-cookie decisions correct behind the local proxy.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
@@ -26,6 +50,26 @@ def create_app(config_object=None) -> Flask:
 
     register_blueprints(app)
     register_error_handlers(app)
+
+    @app.before_request
+    def require_production_operator_session():
+        """Protect operational API/admin blueprints beyond the Studio blueprint boundary."""
+        if not _is_production(app.config):
+            return None
+        path = request.path
+        is_api = path == "/api" or path.startswith("/api/")
+        is_admin = path == "/admin" or path.startswith("/admin/")
+        if not (is_api or is_admin) or path == "/api/health":
+            return None
+        if session.get("studio_authenticated"):
+            return None
+        if is_api:
+            return jsonify({
+                "ok": False,
+                "error": "pin_required",
+                "message": "PIN required",
+            }), 401
+        return redirect(url_for("studio.login", next=path))
 
     with app.app_context():
         db.create_all()

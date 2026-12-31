@@ -188,3 +188,77 @@ python -m pytest -q                # 21 اختبارًا
 python scripts/produce_demo.py     # يخرج PDF + غلاف كامل + metadata + bundle
 ```
 أو عبر الـ API: `POST /api/pipeline/demo` ثم الرد يحتوي `prompts` و`page_layouts` و`typography`.
+
+---
+
+## 9) TaleForge Literary Author skill
+
+The writing path now loads `.agents/skills/taleforge-literary-author/SKILL.md`
+through `app/services/storycraft_skill_service.py` and injects the relevant craft
+guidance into `PictureBookCraftTool.build_craft_blueprint`. It is part of the
+existing Story Director → Real Writer path; it does not create a second writer
+or bypass the editorial gates.
+
+The skill chooses a story form that fits the premise and reader experience:
+`mystery_reveal`, `memory_nostalgia`, `wonder_discovery`,
+`quest_adventure`, `relationship_bond`, `quiet_accumulation`,
+`comic_misdirection`, `folktale_cycle`, `nature_observation`, or
+`homecoming_belonging`. Recent approved forms are recorded in
+`production_lessons.json` and supplied as a soft anti-repetition signal.
+An explicit user-selected form always wins. The stable nine beat IDs remain
+for page allocation, but their literary functions are adapted to the selected
+form; they do not force a hero's journey, antagonist, refusal, danger, or
+dark crisis into every story.
+
+### Passing an account or publisher identity
+
+The current repository does not yet persist a user/account profile. Until an
+account-profile service exists, callers can pass identity metadata with each
+story request (at the top level or inside `idea`). Example:
+
+```json
+{
+  "idea": {
+    "title": "The Ten-Year Borrower",
+    "premise": "A girl returns the same storybook every decade and never ages.",
+    "genre": "mystery"
+  },
+  "account_identity": {
+    "name": "Moonlit House",
+    "promise": "Literary, warm stories that leave a lasting feeling.",
+    "values": ["wonder", "tenderness", "belonging"],
+    "voice": "lyrical, clear, quietly mysterious",
+    "boundaries": ["age-appropriate suspense", "no cynical or frightening ending"]
+  },
+  "narrative_form": "mystery_reveal"
+}
+```
+
+Identity fields accepted by the runtime include `name`, `promise`, `mission`,
+`audience`, `values`, `voice`, `tone`, `boundaries`,
+`must_preserve`, `signature_elements`, and `avoid`. Common aliases such as
+`brand_name`, `brand_promise`, `brand_values`, and `editorial_voice` are
+also accepted. The identity is treated as a compass for voice, values, audience,
+and boundaries—not as a mandatory genre, plot, moral, recurring prop, opening,
+or ending. The visual style bible remains a separate concern.
+
+The studio-wide publisher profile is read from `assets/creative_identity.json`
+when a story request does not provide its own identity. Set
+`TALEFORGE_ACCOUNT_IDENTITY_FILE` to use another JSON file, or
+`TALEFORGE_ACCOUNT_IDENTITY_JSON` to supply the profile through environment
+configuration. Request/project identity takes precedence over the studio-wide
+profile. The committed profile is intentionally blank; fill it with the
+publisher's actual promise, values, audience, voice, and boundaries. Do not
+insert API keys, private account IDs, or credentials in this file.
+
+The current Studio login is a single PIN-protected workspace rather than a
+multi-account profile system. This profile therefore represents the studio's
+publisher identity globally; per-story identity overrides are supported in
+the request. A future multi-tenant account system would need a profile lookup
+keyed to the authenticated account.
+
+When no form is supplied, TaleForge infers one from the story concept. A
+generated form is treated as an adaptive suggestion; recent history may lead
+the writer to choose a different, still-fitting form. A form supplied explicitly
+by the caller is preserved.
+

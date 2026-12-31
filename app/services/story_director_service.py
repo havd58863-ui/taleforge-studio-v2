@@ -4,7 +4,7 @@ This is the "art director + commissioning editor" layer: before a single word is
 written it fixes
 
 * the page count and the **word budget per page for the age band**
-* the emotional arc as a beat sheet (one beat per spread, with a temperature)
+* a story-specific narrative form mapped to stable production page slots
 * the reading level, tense, POV and the refrain the writer must repeat
 * the art direction (palette, line, lighting) that the prompt compiler consumes
 * the series hooks, so book 1 stays expandable into a brand
@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services.language_policy import is_enabled, language_name
 from app.services.style_presets import choose_style_preset, style_bible_for
+from app.services.storycraft_skill_service import StoryCraftSkillService
 
 # Trade picture-book contract. The director writes the story; the structure
 # service adds the front/back matter.
@@ -140,6 +141,10 @@ class StoryBrief:
     reading_direction: str = "ltr"
     max_spreads: int = 2
     publisher_contract: Dict[str, Any] = field(default_factory=dict)
+    narrative_form: str = "wonder_discovery"
+    narrative_form_source: str = "adaptive"
+    narrative_intent: str = ""
+    creative_identity: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -161,6 +166,8 @@ class StoryBrief:
             f"BRIEF\nTitle: {self.title}\nLogline: {self.logline}\nAudience: {self.audience} ({self.age_band})\n"
             f"Pages: {self.page_count} | words per page: {self.words_per_page[0]}-{self.words_per_page[1]}\n"
             f"Reading level: {self.reading_level} | tense: {self.tense} | POV: {self.pov}\n"
+            f"Narrative form: {self.narrative_form} ({self.narrative_form_source})\n"
+            f"Creative identity: {self.creative_identity}\n"
             f"Language: {language_name(self.language)} ({self.language}) — write the whole manuscript in it, "
             "idiomatic and natural for a native-speaking child, never a translation of an English draft\n"
             f"Refrain (repeat 2-4 times, identical wording): \"{self.refrain}\"\n"
@@ -215,6 +222,13 @@ class StoryDirectorService:
         pages = int(page_count or cfg["spreads"])
 
         beats = self._allocate_beats(pages)
+        form_selection = StoryCraftSkillService.select_narrative_form(
+            idea, recent_forms=idea.get("recent_narrative_forms")
+        )
+        StoryCraftSkillService.apply_beat_directives(beats, form_selection["form"])
+        creative_identity = StoryCraftSkillService.extract_creative_identity(
+            idea, publisher_contract
+        )
         words_low, words_high = cfg["words_per_page"]
         total_words = int((words_low + words_high) / 2 * len(beats))
         style_key = idea.get("style") or self._infer_style(idea)
@@ -229,7 +243,7 @@ class StoryDirectorService:
             title=title or idea.get("title", "Untitled"),
             logline=idea.get(
                 "central_conflict",
-                idea.get("premise", "A child must choose kindness when it is hard."),
+                idea.get("premise", ""),
             ),
             audience=f"children {age_min}-{age_max}",
             age_band=band,
@@ -254,6 +268,10 @@ class StoryDirectorService:
             reading_direction=reading_direction,
             max_spreads=max(0, int(max_spreads)),
             publisher_contract=dict(publisher_contract or {}),
+            narrative_form=form_selection["form"],
+            narrative_form_source=form_selection["source"],
+            narrative_intent=str(idea.get("narrative_intent", "") or "").strip(),
+            creative_identity=creative_identity,
         )
 
     def build_trade_brief(
