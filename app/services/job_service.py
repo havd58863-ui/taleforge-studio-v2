@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ class JobManager:
         self.backup_root = Path(backup) / "jobs" if backup else None
         self.retention = max(1, int(app.config.get("STUDIO_JOB_RETENTION") or 200))
         self.resume_queued = bool(app.config.get("STUDIO_JOB_RESUME_QUEUED", True))
+        self.stale_claim_seconds = max(0, int(app.config.get("STUDIO_JOB_STALE_CLAIM_SECONDS") or 900))
         self._lock = threading.RLock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taleforge-job")
@@ -46,14 +48,19 @@ class JobManager:
                 record["status"] = "interrupted"
                 record["error"] = "server restarted while this job was running"
                 self._write(record)
+                self._release(job_id)
             if record.get("status") == "queued":
                 resumed.append(job_id)
             self._jobs[job_id] = record
         self._prune()
         if self.resume_queued:
             for job_id in resumed:
-                if self._claim(job_id):
+                if not self._claim(job_id) and not self._reclaim_stale(job_id):
+                    continue
+                try:
                     self._executor.submit(self._run, job_id)
+                except RuntimeError:
+                    self._release(job_id)
 
     def _claim_path(self, job_id: str) -> Path:
         return self.root / f"{job_id}.claim"
@@ -68,6 +75,32 @@ class JobManager:
             return False
         os.close(descriptor)
         return True
+
+    def _reclaim_stale(self, job_id: str) -> bool:
+        """Adopt a claim left behind by a process that died before the job ran.
+
+        A queued record has no owner: either a worker is about to start it (a
+        fresh claim) or the claimant died (a stale one). Renaming the claim is
+        atomic, so only one process can adopt it and the job still runs once.
+        """
+        claim = self._claim_path(job_id)
+        try:
+            age = time.time() - claim.stat().st_mtime
+        except OSError:
+            return self._claim(job_id)
+        if age < self.stale_claim_seconds:
+            return False
+        parked = claim.parent / f"{claim.name}.stale"
+        try:
+            claim.rename(parked)
+        except OSError:
+            return False
+        adopted = self._claim(job_id)
+        try:
+            parked.unlink()
+        except OSError:
+            pass
+        return adopted
 
     def _release(self, job_id: str) -> None:
         try:
@@ -159,13 +192,30 @@ class JobManager:
             self._write(record)
             self._claim(job_id)
             self._prune()
-        self._executor.submit(self._run, job_id)
+        try:
+            self._executor.submit(self._run, job_id)
+        except RuntimeError:
+            self._release(job_id)
+            raise
         return self.get(job_id)
+
+    def _read(self, job_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            return json.loads(self._path(job_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
 
     def _run(self, job_id: str) -> None:
         with self._lock:
             record = self._jobs.get(job_id)
         if record is None:
+            self._release(job_id)
+            return
+        on_disk = self._read(job_id)
+        if on_disk is None or on_disk.get("status") != "queued":
+            # Another process already ran this job; running it again would
+            # duplicate the work and the output files.
+            self._release(job_id)
             return
         record.update({"status": "running", "started_at": _now(), "progress": 5, "message": "running"})
         with self._lock:
@@ -204,10 +254,13 @@ class JobManager:
                 "finished_at": _now(),
             })
             self._log(record, f"ERROR: {exc}")
-        with self._lock:
-            self._write(record)
-            self._release(job_id)
-            self._prune()
+        try:
+            with self._lock:
+                self._write(record)
+        finally:
+            with self._lock:
+                self._release(job_id)
+                self._prune()
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
