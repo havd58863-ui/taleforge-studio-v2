@@ -50,9 +50,30 @@ path. Grouped by file, they fall into three shapes:
    again (`render_cover`, `studio_routes`).
 3. `storage_paths` itself, whose sanitizer the query cannot see.
 
-Plan: route each group through `authorize_existing`/`authorize_output` at the
-service boundary (not a check at the last function), add traversal and symlink
-tests per group, and re-run CodeQL before/after per group.
+Landed: `authorize_existing` and `authorize_directory` now re-derive the path
+from directory listings (`_walk_trusted_tree`), so the value the caller opens is
+a directory entry and not a request string. Repo-wide `py/path-injection` went
+62 -> 59. A probe database confirmed the query accepts only this shape:
+`Path(name).name`, a filtered `joinpath`, and a `resolve()` + `startswith`
+check are all still reported, so the listing walk is the pattern to extend.
+
+Remaining and still blocking the CodeQL PR check (14 alerts on the cumulative
+head: 9 high path-injection, 5 medium exception disclosure):
+
+- `storage_paths.py:175` (`authorize_output`) - the destination may not exist,
+  so there is no listing to walk. The fix is a contract change: callers pass an
+  authorized directory plus a server-generated name, or the authorizer reserves
+  the name atomically (`os.open` with `O_CREAT|O_EXCL`) and returns the listing
+  entry. Both need their own tests before they land.
+- `export_service.py:34,60,66,71,80` and `print_bundle_service.py:26,32,48` -
+  the export directory and zip path arrive from the request. Same contract
+  change: resolve the directory first, then join a name the server chose.
+- `api_routes.py:494,684,772,888,899` - exception text reaches the response
+  body through `public_error_message`, which already returns a fixed fallback
+  in production and is covered by
+  `tests/test_error_disclosure.py::test_production_does_not_echo_payload_in_error`.
+  The safe change is to return a correlation id and log the detail; that is a
+  deliberate design decision to revisit rather than an unreviewed patch.
 
 ## P4 — T6 runtime hardening (first slice landed)
 

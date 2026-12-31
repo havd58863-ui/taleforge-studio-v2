@@ -123,6 +123,29 @@ def _check_containment(candidate: Path, roots: Sequence[Path]) -> Path:
     raise PathNotAllowed()
 
 
+def _walk_trusted_tree(candidate: Path, root: Path) -> Path:
+    """Re-derive an existing path from directory listings instead of the request.
+
+    Every component must be present in the real tree, and the value handed back
+    to callers is the directory entry itself, so no request string survives into
+    the path that later code opens.
+    """
+    current = root
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError as exc:
+        raise PathNotAllowed() from exc
+    for part in relative.parts:
+        try:
+            match = next((entry for entry in current.iterdir() if entry.name == part), None)
+        except OSError as exc:
+            raise PathNotAllowed() from exc
+        if match is None:
+            raise PathNotAllowed()
+        current = match
+    return current
+
+
 def authorize_existing(
     value: object,
     roots: Sequence[Path],
@@ -132,10 +155,11 @@ def authorize_existing(
     """Return the resolved path of an existing file inside a trusted root."""
     candidate = _resolve_user_path(value)
     _check_suffix(candidate, suffixes)
-    _check_containment(candidate, roots)
-    if not candidate.is_file():
+    root = _check_containment(candidate, roots)
+    listed = _walk_trusted_tree(candidate, root)
+    if not listed.is_file():
         raise PathNotAllowed()
-    return candidate
+    return listed
 
 
 def authorize_output(
@@ -156,10 +180,11 @@ def authorize_output(
 def authorize_directory(value: object, roots: Sequence[Path]) -> Path:
     """Return a resolved existing directory inside a trusted root."""
     candidate = _resolve_user_path(value)
-    _check_containment(candidate, roots)
-    if not candidate.is_dir():
+    root = _check_containment(candidate, roots)
+    listed = _walk_trusted_tree(candidate, root)
+    if not listed.is_dir():
         raise PathNotAllowed()
-    return candidate
+    return listed
 
 
 def safe_child(base: Path, name: object) -> Path:
