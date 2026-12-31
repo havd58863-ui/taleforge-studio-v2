@@ -69,6 +69,16 @@ jobs:
       - name: Full local quality and security verification
         run: python scripts/verify_local.py --security
 
+      - name: Prove the shared throttle runs on a real Redis
+        run: |
+          python -m pytest tests/test_login_hardening.py -o addopts="" -v \
+            -p no:cacheprovider -k "redis or workers" | tee redis-proof.txt
+          test "$(grep -c PASSED redis-proof.txt)" -ge 4
+          if grep -q SKIPPED redis-proof.txt; then
+            echo "a Redis-backed test was skipped; TALEFORGE_REQUIRE_REDIS must fail it" >&2
+            exit 1
+          fi
+
       - name: Build the complete commercial pack
         run: python scripts/produce_full_book.py --demo --no-llm --out output/ci
 
@@ -106,4 +116,5 @@ jobs:
             output/verification/bandit_full.json
             output/ci/release_report.json
             output/ci/epub_validation.json
+            redis-proof.txt
           if-no-files-found: warn
