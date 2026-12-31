@@ -1,6 +1,7 @@
 """The shared studio PIN must resist brute force and session fixation."""
 from __future__ import annotations
 
+import contextlib
 import shutil
 import socket
 import subprocess
@@ -38,7 +39,8 @@ def clean_throttle(app):
     yield
     throttle = app.extensions.get("taleforge_login_throttle")
     if throttle is not None:
-        throttle.reset()
+        with contextlib.suppress(Exception):
+            throttle.reset()
 
 
 @pytest.fixture()
@@ -203,6 +205,10 @@ class BrokenStore:
         self.calls += 1
         raise ConnectionError("connection refused")
 
+    def consume(self, key, *, max_attempts, window, ttl):
+        self.calls += 1
+        raise ConnectionError("connection refused")
+
 
 def test_a_dead_redis_degrades_to_memory_instead_of_removing_the_limit():
     warnings: list[str] = []
@@ -267,3 +273,107 @@ def test_build_login_throttle_without_redis_is_process_memory():
 
     assert throttle.retry_after("10.4.4.4") > 0
     assert isinstance(throttle.store, MemoryStore)
+
+
+# ------------------------------------------------------- atomic attempt window
+def test_one_call_decides_and_records_the_attempt():
+    throttle = LoginThrottle(max_attempts=2, window_seconds=60)
+
+    assert throttle.attempt("10.6.6.6") == (True, 0.0)
+    assert throttle.attempt("10.6.6.6")[0] is True
+
+    allowed, retry = throttle.attempt("10.6.6.6")
+
+    assert allowed is False
+    assert retry > 0
+
+
+def test_concurrent_attempts_cannot_exceed_the_window():
+    """The check and the record must be one operation, or a burst gets through."""
+    import threading
+
+    throttle = LoginThrottle(max_attempts=5, window_seconds=60)
+    barrier = threading.Barrier(24)
+    outcomes: list[bool] = []
+    lock = threading.Lock()
+
+    def attempt() -> None:
+        barrier.wait()
+        allowed, _ = throttle.attempt("10.7.7.7")
+        with lock:
+            outcomes.append(allowed)
+
+    threads = [threading.Thread(target=attempt) for _ in range(24)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert outcomes.count(True) == 5, "the window admitted more than max_attempts"
+
+
+def test_a_refused_attempt_does_not_extend_the_window():
+    throttle = LoginThrottle(max_attempts=1, window_seconds=1)
+
+    assert throttle.attempt("10.8.8.8")[0] is True
+    for _ in range(5):
+        assert throttle.attempt("10.8.8.8")[0] is False
+
+    time.sleep(1.1)
+
+    assert throttle.attempt("10.8.8.8")[0] is True
+
+
+def test_redis_attempt_is_decided_by_one_script(redis_server):
+    throttle = LoginThrottle(
+        max_attempts=3, window_seconds=60, store=RedisStore(redis_server, prefix="test-login:")
+    )
+
+    outcomes = [throttle.attempt("10.5.5.5")[0] for _ in range(10)]
+
+    assert outcomes.count(True) == 3
+    assert redis_server.zcard("test-login:10.5.5.5") == 3
+
+
+def test_the_shared_store_is_retried_after_the_cooldown():
+    clock = FakeClock()
+    broken = BrokenStore()
+    store = ResilientStore(
+        broken, MemoryStore(clock=clock), clock=clock, retry_after_seconds=30, on_error=lambda error: None
+    )
+    throttle = LoginThrottle(max_attempts=1, window_seconds=60, store=store)
+
+    assert throttle.attempt("10.11.11.11")[0] is True
+    assert store._degraded is True
+    assert broken.calls == 1
+
+    clock.advance(31)
+    throttle.attempt("10.11.11.11")
+
+    assert broken.calls == 2, "the shared store is tried again after the cooldown"
+
+
+def test_a_required_shared_store_refuses_to_degrade():
+    from app.services.login_throttle import ThrottleUnavailable
+
+    store = ResilientStore(BrokenStore(), MemoryStore(), required=True, on_error=lambda error: None)
+    throttle = LoginThrottle(max_attempts=1, window_seconds=60, store=store)
+
+    with pytest.raises(ThrottleUnavailable):
+        throttle.attempt("10.12.12.12")
+
+
+def test_login_answers_503_when_a_required_shared_store_is_down(app, client):
+    from app.services.login_throttle import ResilientStore
+
+    throttle = LoginThrottle(
+        max_attempts=1,
+        window_seconds=60,
+        store=ResilientStore(BrokenStore(), MemoryStore(), required=True, on_error=lambda error: None),
+    )
+    app.extensions["taleforge_login_throttle"] = throttle
+
+    response = client.post("/studio/login", data={"pin": PIN})
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "30"

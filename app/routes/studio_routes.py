@@ -24,7 +24,7 @@ from werkzeug.exceptions import HTTPException
 
 from app.services import language_policy
 from app.services.job_service import JobManager
-from app.services.login_throttle import LoginThrottle, build_login_throttle
+from app.services.login_throttle import LoginThrottle, ThrottleUnavailable, build_login_throttle
 from app.services.studio_service import StudioError, StudioService
 
 studio_bp = Blueprint("studio", __name__)
@@ -42,6 +42,8 @@ def _login_throttle() -> LoginThrottle:
             max_attempts=int(os.getenv("STUDIO_LOGIN_MAX_ATTEMPTS", "5")),
             window_seconds=float(os.getenv("STUDIO_LOGIN_WINDOW_SECONDS", "300")),
             logger=current_app.logger,
+            require_shared=str(os.getenv("TALEFORGE_REQUIRE_REDIS", "")).strip().lower()
+            in {"1", "true", "yes", "on"},
         )
         current_app.extensions["taleforge_login_throttle"] = throttle
     return throttle
@@ -98,8 +100,22 @@ def login():
         return redirect(next_url)
     client_key = request.remote_addr or "unknown"
     if request.method == "POST":
-        waiting = _login_throttle().retry_after(client_key)
-        if waiting > 0:
+        try:
+            allowed, waiting = _login_throttle().attempt(client_key)
+        except ThrottleUnavailable:
+            current_app.logger.error("Studio PIN throttle is unavailable; refusing the attempt")
+            response = make_response(
+                render_template(
+                    "studio_login.html",
+                    next_url=next_url,
+                    pin_enabled=True,
+                    retry_after=30,
+                ),
+                503,
+            )
+            response.headers["Retry-After"] = "30"
+            return response
+        if not allowed:
             current_app.logger.warning("Studio PIN throttled from %s", client_key)
             response = make_response(
                 render_template(
@@ -122,7 +138,6 @@ def login():
             _login_throttle().reset(client_key)
             current_app.logger.info("Studio PIN accepted from %s", client_key)
             return redirect(next_url)
-        _login_throttle().record_failure(client_key)
         current_app.logger.warning("Studio PIN rejected from %s", client_key)
         flash("رمز PIN غير صحيح / Invalid PIN", "error")
     return render_template("studio_login.html", next_url=next_url, pin_enabled=bool(pin))

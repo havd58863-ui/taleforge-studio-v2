@@ -2,16 +2,56 @@
 
 The studio is protected by one static PIN, so unlimited guesses are the main
 brute-force risk. One counter algorithm runs over a pluggable store: process
-memory for a single worker, Redis for a deployment that runs several. When the
-Redis store raises, the throttle degrades to memory and logs once, so a Redis
-outage narrows the limit to one worker instead of removing it.
+memory for a single worker, Redis for a deployment that runs several.
+
+``consume`` decides and records in one operation. Reading the window and then
+recording the failure as two calls lets a burst of parallel requests all observe
+the same count and pass, which is the whole attack this limit exists to stop.
+The Redis store therefore runs a Lua script that reads Redis' own clock, trims,
+counts and appends inside one call, so every worker sees one authoritative
+window.
+
+When the shared store raises, the throttle degrades to memory and logs once, so
+a Redis outage narrows the limit to one worker instead of removing it. The
+shared store is retried after a cooldown, and a deployment that declares the
+shared store mandatory gets ``ThrottleUnavailable`` instead of a silent
+per-worker limit.
 """
 from __future__ import annotations
 
 import threading
 import time
 import uuid
-from typing import Callable, Dict, List, Optional, Protocol
+from typing import Callable, Dict, List, Optional, Protocol, Tuple
+
+CONSUME_SCRIPT = """
+local key = KEYS[1]
+local max_attempts = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local ttl = tonumber(ARGV[3])
+local member = ARGV[4]
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) + tonumber(clock[2]) / 1000000
+redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+local count = redis.call('ZCARD', key)
+if count >= max_attempts then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local retry = 1
+  if oldest[2] then
+    retry = math.ceil(window - (now - tonumber(oldest[2])))
+    if retry < 1 then retry = 1 end
+  end
+  redis.call('EXPIRE', key, ttl)
+  return {0, count, retry}
+end
+redis.call('ZADD', key, now, member)
+redis.call('EXPIRE', key, ttl)
+return {1, count + 1, 0}
+"""
+
+
+class ThrottleUnavailable(RuntimeError):
+    """The shared counter is required but cannot be reached."""
 
 
 class FailureStore(Protocol):
@@ -20,6 +60,10 @@ class FailureStore(Protocol):
     def recent(self, key: str, cutoff: float) -> List[float]: ...
 
     def add(self, key: str, stamp: float, cutoff: float, ttl: float) -> List[float]: ...
+
+    def consume(
+        self, key: str, *, max_attempts: int, window: float, ttl: float
+    ) -> Tuple[bool, int, float]: ...
 
     def clear(self, key: str) -> None: ...
 
@@ -56,6 +100,23 @@ class MemoryStore:
                 oldest = min(self._failures, key=lambda name: self._failures[name][-1])
                 self._failures.pop(oldest, None)
             return recent
+
+    def consume(
+        self, key: str, *, max_attempts: int, window: float, ttl: float
+    ) -> Tuple[bool, int, float]:
+        with self._lock:
+            now = self._clock()
+            cutoff = now - window
+            recent = [stamp for stamp in self._failures.get(key, []) if stamp > cutoff]
+            if len(recent) >= max_attempts:
+                self._failures[key] = recent
+                return False, len(recent), max(0.0, window - (now - min(recent)))
+            recent.append(now)
+            self._failures[key] = recent
+            if len(self._failures) > self.max_keys:
+                oldest = min(self._failures, key=lambda name: self._failures[name][-1])
+                self._failures.pop(oldest, None)
+            return True, len(recent), 0.0
 
     def clear(self, key: str) -> None:
         with self._lock:
@@ -97,27 +158,66 @@ class RedisStore:
     def clear(self, key: str) -> None:
         self.client.delete(self._key(key))
 
+    def consume(
+        self, key: str, *, max_attempts: int, window: float, ttl: float
+    ) -> Tuple[bool, int, float]:
+        name = self._key(key)
+        allowed, count, retry = self.client.eval(
+            CONSUME_SCRIPT, 1, name, max_attempts, window, max(1, int(ttl) + 1), f"{time.time()}-{uuid.uuid4().hex}"
+        )
+        return bool(int(allowed)), int(count), float(retry)
+
     def clear_all(self) -> None:
         for name in self.client.scan_iter(match=f"{self.prefix}*"):
             self.client.delete(name)
 
 
 class ResilientStore:
-    """Prefer the shared store, fall back to memory when it stops answering."""
+    """Prefer the shared store, fall back to memory when it stops answering.
 
-    def __init__(self, primary: FailureStore, fallback: FailureStore, *, on_error=None) -> None:
+    The fallback keeps a per-worker limit in force, and the shared store is
+    retried after ``retry_after_seconds`` so a transient outage does not pin the
+    process to the weaker limit for its whole lifetime. With ``required=True`` a
+    deployment that cannot tolerate a per-worker limit raises instead.
+    """
+
+    def __init__(
+        self,
+        primary: FailureStore,
+        fallback: FailureStore,
+        *,
+        on_error=None,
+        required: bool = False,
+        retry_after_seconds: float = 30.0,
+        clock: Optional[Callable[[], float]] = None,
+    ) -> None:
         self.primary = primary
         self.fallback = fallback
         self._on_error = on_error
+        self._required = required
+        self._retry_after_seconds = max(0.0, float(retry_after_seconds))
+        self._clock = clock or time.monotonic
         self._degraded = False
+        self._degraded_at = 0.0
 
     def _degrade(self, error: Exception) -> None:
+        if self._required:
+            raise ThrottleUnavailable(str(error)) from error
         self._degraded = True
+        self._degraded_at = self._clock()
         if self._on_error is not None:
             self._on_error(error)
 
+    def _use_primary(self) -> bool:
+        if not self._degraded:
+            return True
+        if self._clock() - self._degraded_at >= self._retry_after_seconds:
+            self._degraded = False
+            return True
+        return False
+
     def now(self) -> float:
-        if self._degraded:
+        if not self._use_primary():
             return self.fallback.now()
         try:
             return self.primary.now()
@@ -126,7 +226,7 @@ class ResilientStore:
             return self.fallback.now()
 
     def recent(self, key: str, cutoff: float) -> List[float]:
-        if self._degraded:
+        if not self._use_primary():
             return self.fallback.recent(key, cutoff)
         try:
             return self.primary.recent(key, cutoff)
@@ -135,7 +235,7 @@ class ResilientStore:
             return self.fallback.recent(key, cutoff)
 
     def add(self, key: str, stamp: float, cutoff: float, ttl: float) -> List[float]:
-        if self._degraded:
+        if not self._use_primary():
             return self.fallback.add(key, stamp, cutoff, ttl)
         try:
             return self.primary.add(key, stamp, cutoff, ttl)
@@ -143,8 +243,19 @@ class ResilientStore:
             self._degrade(error)
             return self.fallback.add(key, stamp, cutoff, ttl)
 
+    def consume(
+        self, key: str, *, max_attempts: int, window: float, ttl: float
+    ) -> Tuple[bool, int, float]:
+        if not self._use_primary():
+            return self.fallback.consume(key, max_attempts=max_attempts, window=window, ttl=ttl)
+        try:
+            return self.primary.consume(key, max_attempts=max_attempts, window=window, ttl=ttl)
+        except Exception as error:
+            self._degrade(error)
+            return self.fallback.consume(key, max_attempts=max_attempts, window=window, ttl=ttl)
+
     def clear(self, key: str) -> None:
-        if self._degraded:
+        if not self._use_primary():
             return self.fallback.clear(key)
         try:
             return self.primary.clear(key)
@@ -154,7 +265,7 @@ class ResilientStore:
 
     def clear_all(self) -> None:
         self.fallback.clear_all()
-        if not self._degraded:
+        if self._use_primary():
             try:
                 self.primary.clear_all()
             except Exception as error:
@@ -183,6 +294,16 @@ class LoginThrottle:
             return 0.0
         return max(0.0, self.window_seconds - (now - min(recent)))
 
+    def attempt(self, key: str) -> Tuple[bool, float]:
+        """Record one attempt and say whether it is allowed, in one operation."""
+        allowed, _count, retry = self.store.consume(
+            key,
+            max_attempts=self.max_attempts,
+            window=self.window_seconds,
+            ttl=self.window_seconds,
+        )
+        return allowed, retry
+
     def record_failure(self, key: str) -> None:
         now = self.store.now()
         self.store.add(key, now, now - self.window_seconds, self.window_seconds)
@@ -194,8 +315,20 @@ class LoginThrottle:
             self.store.clear(key)
 
 
-def build_login_throttle(redis_client=None, *, max_attempts: int = 5, window_seconds: float = 300.0, logger=None):
-    """Shared limit when Redis answers, per-worker limit when it does not."""
+def build_login_throttle(
+    redis_client=None,
+    *,
+    max_attempts: int = 5,
+    window_seconds: float = 300.0,
+    logger=None,
+    require_shared: bool = False,
+):
+    """Shared limit when Redis answers, per-worker limit when it does not.
+
+    ``require_shared`` turns a Redis outage into ``ThrottleUnavailable`` instead
+    of a silent per-worker limit, for deployments where one shared window is a
+    hard requirement.
+    """
     memory = MemoryStore()
     store: FailureStore = memory
     if redis_client is not None:
@@ -203,5 +336,5 @@ def build_login_throttle(redis_client=None, *, max_attempts: int = 5, window_sec
             if logger is not None:
                 logger.warning("Login throttle degraded to process memory: %s", error)
 
-        store = ResilientStore(RedisStore(redis_client), memory, on_error=warn)
+        store = ResilientStore(RedisStore(redis_client), memory, on_error=warn, required=require_shared)
     return LoginThrottle(max_attempts=max_attempts, window_seconds=window_seconds, store=store)
