@@ -740,11 +740,16 @@ def quality_image():
     if not all(math.isfinite(value) and value > 0 for value in page):
         return jsonify({"error": "invalid_page_dimensions"}), 400
 
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return jsonify({"error": "image_unreadable"}), 404
+
     return jsonify(
         QualityService.evaluate_image(
             path.name,
             page_mm=page,
-            allowed_root=str(path.parent),
+            image_bytes=data,
         )
     )
 

@@ -276,7 +276,12 @@ def local_files(root: Path, *, tracked_only: bool = False) -> Set[str]:
             command, cwd=str(root), capture_output=True, text=True, timeout=60,
         )
         if result.returncode == 0:
-            return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+            # The index keeps a deleted file until it is staged, so trust the disk:
+            # a file that is gone must be reported as missing, not counted as present.
+            return {
+                name for name in (line.strip() for line in result.stdout.splitlines())
+                if name and (root / name).is_file()
+            }
     except OSError:
         pass
     if tracked_only:
@@ -320,6 +325,31 @@ def remote_files(repo: str, token: str = "") -> Set[str]:
     )
 
 
+def git_manifest(root: Path) -> "tuple[Dict[str, int], Set[str]] | tuple[None, Set[str]]":
+    """Per-directory counts of the files Git tracks — the tree the upload must contain.
+
+    Deriving the expectation from ``git ls-files`` keeps this check honest without a
+    hand-maintained tally: a file that is tracked but absent from the target tree is
+    reported, and a new file needs no constant bumped.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            capture_output=True, check=True, timeout=120,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None, set()
+    names = {name for name in result.stdout.decode("utf-8", "replace").split("\0") if name}
+    if not names:
+        return None, set()
+    counts: Dict[str, int] = {}
+    for name in names:
+        parts = name.split("/")
+        key = parts[0] if len(parts) > 1 else "(root)"
+        counts[key] = counts.get(key, 0) + 1
+    return counts, names
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify repository completeness")
     parser.add_argument("--path", default=".", help="local clone path")
@@ -348,25 +378,49 @@ def main() -> int:
         key = parts[0] if len(parts) > 1 else "(root)"
         by_dir[key] = by_dir.get(key, 0) + 1
 
+    manifest: Dict[str, int] = {}
+    tracked: Set[str] = set()
+    if not args.remote:
+        manifest, tracked = git_manifest(Path(args.path).resolve())
+    expected_by_dir = manifest or EXPECTED_BY_DIR
+    capped = bool(manifest)
     core = sum(
-        min(by_dir.get(folder, 0), expected) if folder in VARIABLE_DIRS
+        min(by_dir.get(folder, 0), expected) if (folder in VARIABLE_DIRS or capped)
         else by_dir.get(folder, 0)
-        for folder, expected in EXPECTED_BY_DIR.items()
+        for folder, expected in expected_by_dir.items()
     )
+    expected_core = sum(
+        min(expected_by_dir.get(folder, 0), expected) if (folder in VARIABLE_DIRS or capped)
+        else expected_by_dir.get(folder, 0)
+        for folder, expected in expected_by_dir.items()
+    )
+
     print(f"source          : {source}")
-    print(f"files found     : {len(files)} total | {core} source files (expected {EXPECTED_CORE_TOTAL})\n")
+    print(f"files found     : {len(files)} total | {core} source files "
+          f"(expected {expected_core}"
+          f"{' from git manifest' if manifest else ' from the static baseline'})\n")
 
     print(f"{'folder':14s} {'found':>6s} {'expected':>9s}  status")
     problems: List[str] = []
-    for folder, expected in EXPECTED_BY_DIR.items():
+    for folder, expected in expected_by_dir.items():
         found = by_dir.get(folder, 0)
-        ok = found >= expected if folder in VARIABLE_DIRS else found == expected
+        # With a git manifest the exact set is checked below, so extra untracked
+        # files (a test not yet staged) are not a completeness failure.
+        ok = found >= expected if (folder in VARIABLE_DIRS or capped) else found == expected
         if not ok:
             problems.append(f"{folder}: {found}/{expected} files")
         print(f"{folder:14s} {found:6d} {expected:9d}  {'OK' if ok else 'DIFF'}")
 
-    if core != EXPECTED_CORE_TOTAL:
-        problems.append(f"source files: {core}/{EXPECTED_CORE_TOTAL}")
+    if core != expected_core:
+        problems.append(f"source files: {core}/{expected_core}")
+
+    if manifest:
+        missing_files = sorted(tracked - files)
+        if missing_files:
+            print(f"\ntracked files absent from the tree: {len(missing_files)}")
+            for name in missing_files[:20]:
+                print(f"  MISSING  {name}")
+            problems.append(f"{len(missing_files)} tracked files missing")
 
     optional = {folder: by_dir.get(folder, 0) for folder in OPTIONAL_DIRS}
     print("\nplaceholders    : " + ", ".join(f"{folder}={count}" for folder, count in optional.items())
