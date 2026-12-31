@@ -195,3 +195,42 @@ def test_colab_bootstrap_persists_a_private_production_secret_key():
     assert "chmod 600" in bootstrap
     assert "export SECRET_KEY=" in bootstrap
     assert "TALEFORGE_ACCESS_PIN" in bootstrap
+
+
+def test_lock_files_satisfy_the_declared_requirements():
+    """CI installs the hashed locks, so they must still match the requirement files."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("check_locks", root / "scripts" / "check_locks.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module.check(root) == [
+        ("requirements/locks/lite.txt", []),
+        ("requirements/locks/dev.txt", []),
+    ]
+
+
+def test_lock_checker_flags_a_requirement_bumped_without_regenerating(tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("check_locks", root / "scripts" / "check_locks.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    requirements = tmp_path / "requirements-lite.txt"
+    requirements.write_text("Flask==9.9.9\npydantic>=2.10,<3\n", encoding="utf-8")
+    lock = tmp_path / "lite.txt"
+    lock.write_text(
+        "flask==3.1.3 \\\n    --hash=sha256:aa\npydantic==2.11.0 \\\n    --hash=sha256:bb\n",
+        encoding="utf-8",
+    )
+
+    problems = module.drift(requirements, lock)
+
+    assert any("Flask: lock has 3.1.3" in problem for problem in problems), problems
+    assert not any(problem.startswith("pydantic") for problem in problems), problems

@@ -1,12 +1,17 @@
 name: CodeQL
 
 on:
+  # Every pull request so a stacked PR is analysed against its own base, and
+  # main on push. The schedule keeps the default branch fresh.
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   schedule:
     - cron: "23 5 * * 1"
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
