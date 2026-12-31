@@ -84,6 +84,18 @@ jobs:
             [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::A human-approved 64-character reference_fingerprint is required for full production"; exit 1; }
           fi
 
+      - name: Preflight (local checks, no Kaggle call)
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          run_type="publication"
+          if [ "${TALEFORGE_SCENE_PROBE:-false}" = "true" ]; then run_type="scene_probe"; fi
+          python scripts/kaggle_preflight.py --job full-auto --run-type "$run_type" \
+            --download-dir "$RUNNER_TEMP/taleforge-kaggle-output" \
+            --json-out "$RUNNER_TEMP/kaggle-preflight.json"
+
       - name: Run Kaggle kernel and wait for evidence
         id: dispatch
         shell: bash
