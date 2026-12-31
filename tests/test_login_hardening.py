@@ -1,6 +1,7 @@
 """The shared studio PIN must resist brute force and session fixation."""
 from __future__ import annotations
 
+import os
 import shutil
 import socket
 import subprocess
@@ -143,12 +144,31 @@ def test_login_rejects_offsite_next_url(client):
     assert "evil.example" not in response.headers["Location"]
 
 
+def redis_required() -> bool:
+    """CI sets this so a missing binary fails the build instead of skipping."""
+    return os.getenv("TALEFORGE_REQUIRE_REDIS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def test_the_redis_requirement_follows_the_environment(monkeypatch):
+    monkeypatch.delenv("TALEFORGE_REQUIRE_REDIS", raising=False)
+    assert redis_required() is False
+
+    monkeypatch.setenv("TALEFORGE_REQUIRE_REDIS", "1")
+    assert redis_required() is True
+
+    monkeypatch.setenv("TALEFORGE_REQUIRE_REDIS", "off")
+    assert redis_required() is False
+
+
 @pytest.fixture()
 def redis_server():
-    """A real redis-server on a free port, skipped when the binary is absent."""
+    """A real redis-server on a free port; a hard failure where CI requires it."""
     binary = shutil.which("redis-server")
     if binary is None:
-        pytest.skip("redis-server is not installed in this environment")
+        message = "redis-server is not installed in this environment"
+        if redis_required():
+            pytest.fail(f"{message}, and TALEFORGE_REQUIRE_REDIS demands it")
+        pytest.skip(message)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = int(probe.getsockname()[1])
@@ -258,6 +278,19 @@ def test_build_login_throttle_writes_the_window_to_redis(redis_server):
     assert throttle.retry_after("10.3.3.3") > 0
     throttle.reset("10.3.3.3")
     assert redis_server.exists("taleforge:login:10.3.3.3") == 0
+
+
+def test_reset_without_a_key_clears_every_window_in_redis(redis_server):
+    throttle = build_login_throttle(redis_server, max_attempts=1, window_seconds=60)
+    throttle.record_failure("10.5.5.5")
+    throttle.record_failure("10.6.6.6")
+    assert redis_server.exists("taleforge:login:10.5.5.5") == 1
+
+    throttle.reset()
+
+    assert redis_server.exists("taleforge:login:10.5.5.5") == 0
+    assert redis_server.exists("taleforge:login:10.6.6.6") == 0
+    assert throttle.retry_after("10.5.5.5") == 0
 
 
 def test_build_login_throttle_without_redis_is_process_memory():

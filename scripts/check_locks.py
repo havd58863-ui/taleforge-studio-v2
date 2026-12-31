@@ -12,7 +12,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Iterator, List, Tuple
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
@@ -25,16 +25,51 @@ LOCK_PAIRS = (
 _PIN = re.compile(r"^(?P<name>[A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?==(?P<version>[^\s\\;]+)")
 
 
-def declared_requirements(path: Path) -> Iterator[Requirement]:
-    """Yield the top-level requirements, ignoring includes, comments and blanks."""
+def _include_target(line: str) -> str:
+    """Return the file an ``-r`` / ``--requirement`` line points at, else ``""``."""
+    if line.startswith("--requirement"):
+        rest = line[len("--requirement"):].lstrip("= ").strip()
+        return rest
+    if line.startswith("-r") and not line.startswith("--"):
+        return line[2:].lstrip("= ").strip()
+    return ""
+
+
+def declared_requirements(
+    path: Path,
+    seen: Optional[Set[Path]] = None,
+    problems: Optional[List[str]] = None,
+) -> Iterator[Requirement]:
+    """Yield the top-level requirements, following ``-r`` includes recursively.
+
+    ``requirements-dev.txt`` only lists ``-r requirements-lite.txt`` and
+    ``-r requirements-orchestration.txt``, so an included file that is skipped
+    would hide every pin it holds. ``seen`` stops an include cycle, and a
+    missing include is reported instead of ignored.
+    """
+    seen = set() if seen is None else seen
+    problems = [] if problems is None else problems
+    resolved = path.resolve()
+    if resolved in seen:
+        return
+    seen.add(resolved)
+    if not path.is_file():
+        problems.append(f"{path.name}: included file is missing")
+        return
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):
+        if not line:
+            continue
+        include = _include_target(line)
+        if include:
+            yield from declared_requirements(path.parent / include, seen, problems)
+            continue
+        if line.startswith("-"):
             continue
         try:
             yield Requirement(line)
         except InvalidRequirement as exc:  # pragma: no cover - defensive
-            raise SystemExit(f"{path}: cannot parse requirement {line!r}: {exc}") from exc
+            problems.append(f"{path.name}: cannot parse requirement {line!r}: {exc}")
 
 
 def locked_versions(path: Path) -> Dict[str, str]:
@@ -49,8 +84,11 @@ def locked_versions(path: Path) -> Dict[str, str]:
 def drift(requirement_file: Path, lock_file: Path) -> List[str]:
     """Return one message per declared requirement the lock no longer satisfies."""
     problems: List[str] = []
+    if not requirement_file.is_file():
+        return [f"{requirement_file.name}: requirement file is missing"]
+    declared = list(declared_requirements(requirement_file, problems=problems))
     locked = locked_versions(lock_file)
-    for requirement in declared_requirements(requirement_file):
+    for requirement in declared:
         name = requirement.name.lower().replace("_", "-")
         version = locked.get(name)
         if version is None:

@@ -1,9 +1,15 @@
 name: CI
 
 on:
+  # Every pull request, whatever its base, so a stacked PR is gated too; a
+  # branch push only runs on main so the same commit is not analysed twice.
   push:
-  pull_request:
     branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -16,6 +22,8 @@ jobs:
       APP_ENV: development
       STRICT_PRODUCTION: "false"
       PYTHONUNBUFFERED: "1"
+      # The shared-throttle tests must run here, not skip for a missing binary.
+      TALEFORGE_REQUIRE_REDIS: "1"
 
     steps:
       - name: Checkout
@@ -29,12 +37,14 @@ jobs:
           cache-dependency-path: |
             requirements-lite.txt
             requirements-dev.txt
+            requirements-orchestration.txt
+            requirements/locks/dev.txt
 
       - name: Install print and EPUB system tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ghostscript poppler-utils qpdf default-jre-headless
+            ghostscript poppler-utils qpdf default-jre-headless redis-server
           # Extra ICC profiles are helpful but Ghostscript ships a CMYK fallback.
           sudo apt-get install -y --no-install-recommends icc-profiles-free || true
           # EPUBCheck is optional: the Python validator is always the gate.
@@ -47,6 +57,7 @@ jobs:
           gs --version
           pdffonts -v | head -2
           qpdf --version
+          redis-server --version
           epubcheck --version || echo "EPUBCheck package unavailable; using the built-in validator"
 
       - name: Install Python dependencies from the hashed lock
