@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+from urllib.parse import urljoin, urlsplit
 from typing import Any, Dict
 
 from flask import (
@@ -90,12 +91,21 @@ def require_pin():
     return redirect(url_for("studio.login", next=request.path))
 
 
+def _same_site_target(value: str) -> str:
+    """Return a normalized same-site path, or "" for anything that leaves the site."""
+    if not value or not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return ""
+    target = urljoin("/", parts.path)
+    return f"{target}?{parts.query}" if parts.query else target
+
+
 @studio_bp.route("/studio/login", methods=["GET", "POST"])
 def login():
     pin = str(current_app.config.get("TALEFORGE_ACCESS_PIN", "") or "").strip()
-    next_url = request.values.get("next", "")
-    if not next_url.startswith("/") or next_url.startswith("//"):
-        next_url = url_for("studio.dashboard")
+    next_url = _same_site_target(request.values.get("next", "")) or url_for("studio.dashboard")
     if not pin:
         return redirect(next_url)
     client_key = request.remote_addr or "unknown"

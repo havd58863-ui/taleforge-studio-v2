@@ -145,6 +145,32 @@ def test_login_rejects_offsite_next_url(client):
     assert "evil.example" not in response.headers["Location"]
 
 
+@pytest.mark.parametrize(
+    "target",
+    [
+        "//evil.example/steal",
+        "/\\evil.example",
+        "https://evil.example/",
+        "javascript:alert(1)",
+        "evil.example/path",
+        "",
+    ],
+)
+def test_login_never_redirects_off_site(client, target):
+    response = client.post("/studio/login", data={"pin": PIN, "next": target})
+
+    assert response.status_code == 302
+    location = response.headers["Location"]
+    assert location.startswith("/") and "evil.example" not in location
+
+
+def test_login_keeps_a_same_site_target(client):
+    response = client.post("/studio/login", data={"pin": PIN, "next": "/studio/projects?tab=all"})
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/studio/projects?tab=all"
+
+
 @pytest.fixture()
 def redis_server():
     """A real redis-server on a free port, skipped when the binary is absent."""
