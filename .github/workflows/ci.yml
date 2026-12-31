@@ -9,6 +9,34 @@ permissions:
   contents: read
 
 jobs:
+  locked-install:
+    name: Locked install (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the interpreter in the image, 3.13 the one in CI and Kaggle.
+        python-version: ["3.11", "3.13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the hashed lock into an empty environment
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements-dev.lock.txt
+
+      - name: Prove the app imports and the layout is honest
+        run: |
+          python -c "from app import create_app; create_app(); print('app ok')"
+          python -m pytest -q tests/test_requirements_layout.py tests/test_error_disclosure.py
+
   release-readiness:
     runs-on: ubuntu-latest
     timeout-minutes: 45

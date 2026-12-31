@@ -9,7 +9,6 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config
 from .extensions import db, init_redis
-from .services.error_reporting import expose_error_details
 
 
 def _is_production(config) -> bool:
@@ -125,11 +124,11 @@ def register_error_handlers(app: Flask) -> None:
         db.session.rollback()
         error_id = uuid.uuid4().hex[:12]
         app.logger.exception("Unhandled error [%s]: %s", error_id, error)
-        payload = {"error": "internal_server_error", "error_id": error_id}
-        if expose_error_details(app.config):
-            payload["message"] = str(error)
-        else:
-            payload["message"] = "The request could not be completed."
+        payload = {
+            "error": "internal_server_error",
+            "error_id": error_id,
+            "message": "The request could not be completed.",
+        }
         return jsonify(payload), 500
 
 

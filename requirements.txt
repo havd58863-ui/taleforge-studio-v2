@@ -1,4 +1,6 @@
-# Full stack. CI uses requirements-dev.txt (lite + pytest + ruff).
+# Production core: everything the API, the book renderer, preflight and CI need.
+# This set installs on every supported interpreter (3.11, 3.12, 3.13) and is the
+# one to pin and lock. Heavy or platform-specific extras live in
+# requirements-optional.txt; requirements-full.txt combines both for the image.
 -r requirements-lite.txt
--r requirements-optional.txt
 -r requirements-orchestration.txt

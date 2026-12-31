@@ -680,7 +680,7 @@ class StudioService:
         try:
             brief = StoryBrief(**brief_dict)
         except TypeError as exc:
-            raise StudioError("invalid_brief", f"cannot review manuscript: {exc}") from exc
+            raise StudioError("invalid_brief", "cannot review manuscript") from exc
         report = EditorialReviewService(strict=False).review(
             book["pages"], brief, use_llm=False, strict=False
         )

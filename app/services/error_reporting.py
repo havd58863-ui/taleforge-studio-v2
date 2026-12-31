@@ -1,9 +1,10 @@
 """Decide how much of an exception a client may see.
 
-Internal details — absolute paths, SQL, provider responses, stack fragments —
-must not cross the HTTP boundary in production. Development and tests keep the
-detail because it is what makes a failure debuggable, and every failure gets a
-correlation id so the logged detail can still be found from the response.
+Exception text is never returned to a client. It routinely carries absolute
+paths, SQL, provider payloads and stack fragments, and an analyzer cannot tell
+a harmless message from a leaky one. Every failure is logged with its traceback
+under a correlation id, and the response carries only that id, a stable code and
+a fixed sentence, so an operator can still join the two.
 """
 from __future__ import annotations
 
@@ -48,9 +49,12 @@ def public_error_message(
     *,
     config: Optional[Mapping] = None,
 ) -> str:
-    """Return the internal message only when details are explicitly allowed."""
-    if expose_error_details(config):
-        return str(error) or fallback
+    """Return a fixed sentence; the exception text stays in the log.
+
+    ``error`` and ``config`` stay in the signature so handlers keep one call
+    shape; neither may reintroduce the exception text into a response.
+    """
+    del error, config
     return fallback
 
 

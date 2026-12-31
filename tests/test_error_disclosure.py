@@ -57,17 +57,56 @@ def test_production_hides_internal_error_detail(tmp_path):
     assert body["error_id"]
 
 
-def test_development_and_tests_keep_the_detail(tmp_path):
+def test_every_environment_hides_the_detail(tmp_path, caplog):
+    """The exception text is a log artefact, never a response field.
+
+    Development used to echo it. A handler cannot tell a harmless message from
+    one that carries a path or a token, so the rule is now the same everywhere
+    and the correlation id is the only bridge to the log.
+    """
+    import logging
+
     app = create_app(TestingConfig)
+    app.config["PROPAGATE_EXCEPTIONS"] = False
 
     @app.route("/boom")
     def boom():  # pragma: no cover - raised on purpose
         raise RuntimeError(SECRET)
 
-    response = app.test_client().get("/boom")
+    with caplog.at_level(logging.ERROR):
+        response = app.test_client().get("/boom")
 
+    body = response.get_json()
     assert response.status_code == 500
-    assert "super-secret-value" in response.get_json()["message"]
+    assert body["message"] == "The request could not be completed."
+    assert "super-secret-value" not in response.get_data(as_text=True)
+    assert "tokens.py" not in response.get_data(as_text=True)
+    assert body["error_id"] in caplog.text
+
+
+def test_api_handler_never_echoes_the_exception_value(tmp_path):
+    """A validation error that carries a path must still answer generically."""
+    from flask import jsonify
+
+    from app.services.error_reporting import report_error
+
+    app = _boom_app(tmp_path)
+
+    @app.route("/handler/leaky")
+    def leaky():
+        try:
+            raise ValueError(f"cannot read {SECRET}")
+        except ValueError as exc:
+            return jsonify(report_error(exc, "invalid_request")), 400
+
+    response = app.test_client().get("/handler/leaky")
+    body = response.get_json()
+
+    assert response.status_code == 400
+    assert body["message"] == "The request could not be completed."
+    assert "super-secret-value" not in response.get_data(as_text=True)
+    assert "tokens.py" not in response.get_data(as_text=True)
+    assert body["error_id"]
 
 
 def test_security_headers_on_normal_response(client):
