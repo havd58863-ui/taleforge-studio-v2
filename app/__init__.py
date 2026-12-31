@@ -45,8 +45,11 @@ def create_app(config_object=None) -> Flask:
     app.config.from_object(config_object or Config)
     _validate_production_config(app.config)
     # Tailscale Serve forwards X-Forwarded-Proto/Host; trusting them keeps URLs
-    # and secure-cookie decisions correct behind the local proxy.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
+    # and secure-cookie decisions correct behind the local proxy. X-Forwarded-For
+    # is trusted only up to TRUSTED_PROXY_HOPS, because the PIN throttle keys on
+    # remote_addr and a client-supplied header must not choose its own bucket.
+    hops = max(0, int(app.config.get("TRUSTED_PROXY_HOPS") or 0))
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=1, x_host=1)
 
     _ensure_directories(app.config)
 
