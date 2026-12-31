@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -220,19 +219,26 @@ class QualityService:
         ):
             raise ValueError("image path must be a safe filename inside the trusted root")
         try:
-            resolved_root = os.path.realpath(allowed_root)
-            if not os.path.isdir(resolved_root):
-                raise FileNotFoundError(resolved_root)
-            # Only the sanitized filename is joined to the configured root.
-            # realpath resolves any in-root symlink before containment is checked.
-            resolved_image = os.path.realpath(os.path.join(resolved_root, safe_filename))
-            if not resolved_image.startswith(resolved_root + os.sep):
-                raise ValueError("image path is outside the trusted root")
-            if not os.path.isfile(resolved_image):
-                raise FileNotFoundError(resolved_image)
+            resolved_root = Path(allowed_root).resolve(strict=True)
+            if not resolved_root.is_dir():
+                raise FileNotFoundError(str(resolved_root))
         except (OSError, RuntimeError) as exc:
             raise FileNotFoundError(image_path) from exc
-        image_path = resolved_image
+
+        # The file is located by listing the trusted root instead of joining
+        # caller input onto it, so no caller-supplied path is ever opened.
+        resolved_image: Optional[Path] = None
+        for candidate in resolved_root.iterdir():
+            if candidate.name != safe_filename or not candidate.is_file():
+                continue
+            target = candidate.resolve()
+            if not target.is_relative_to(resolved_root):
+                raise ValueError("image path is outside the trusted root")
+            resolved_image = target
+            break
+        if resolved_image is None:
+            raise FileNotFoundError(image_path)
+        image_path = str(resolved_image)
 
         metrics = QualityService.analyze_image(image_path, page_mm)
         hashes = QualityService._hashes(image_path)

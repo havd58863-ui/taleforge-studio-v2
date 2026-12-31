@@ -799,3 +799,19 @@ def test_print_gate_refuses_to_inspect_a_file_outside_the_supplied_root(tmp_path
         PrintImageService().prepare(
             str(source), layout, str(tmp_path / "out.png"), allowed_root=str(elsewhere)
         )
+
+
+def test_quality_inspection_rejects_a_symlink_that_escapes_the_root(tmp_path):
+    """A symlink inside the root must not become a way to read outside it."""
+    from PIL import Image
+
+    from app.services.quality_service import QualityService
+
+    root = tmp_path / "root"
+    root.mkdir()
+    secret = tmp_path / "secret.png"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(secret)
+    (root / "link.png").symlink_to(secret)
+
+    with pytest.raises((ValueError, FileNotFoundError)):
+        QualityService.evaluate_image("link.png", allowed_root=str(root))
