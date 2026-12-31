@@ -12,11 +12,14 @@ from app.config import TestingConfig  # noqa: E402
 app = create_app(TestingConfig)
 client = app.test_client()
 
+# The Studio blueprint is PIN-gated: an anonymous client is redirected only when
+# the environment actually configures a PIN.
+dashboard_status = 302 if str(app.config.get("TALEFORGE_ACCESS_PIN") or "") else 200
+
 CHECKS = [
     ("GET", "/", 200),
     ("GET", "/catalog", 200),
-    # The Studio blueprint is PIN-gated, so an anonymous client is redirected.
-    ("GET", "/dashboard", 302),
+    ("GET", "/dashboard", dashboard_status),
     ("GET", "/story-demo", 200),
     ("GET", "/api/health", 200),
     ("GET", "/api/ideas", 200),
