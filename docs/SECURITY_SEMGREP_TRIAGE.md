@@ -5,7 +5,8 @@ the pinned toolchain does not include it, so `scripts/verify_local.py` and CI
 stay offline-capable. Findings are reviewed by hand and recorded here.
 
 Scan: `semgrep --config p/python --config p/security-audit app scripts`.
-Result at commit `2c6b158`: four findings, all in `app/services`.
+Result at commit `927a8cc`: five findings, listed below in the order the scan
+reports them.
 
 ## 1-2. `dangerous-subprocess-use-tainted-env-args`
 
@@ -46,10 +47,25 @@ not a signature, password hash, or integrity check, and the call already carries
 `usedforsecurity=False`, which is the documented CPython opt-out for exactly
 this case.
 
-## 4. Duplicate of 1-2
+## 4. `dangerous-subprocess-use-tainted-env-args` (third report)
 
-The scan reported three subprocess findings for two call sites; the third is the
-`epubcheck` invocation reached through the JAR branch of the same function.
+`scripts/preflight.py:313` — the third subprocess finding. `qpdf` comes from
+`shutil.which("qpdf")` and is run as `[qpdf, "--check", <path>]`. `preflight.py`
+is an operator CLI for a local PDF, not a web entry point, and the argument list
+carries no shell.
+
+**Verdict: accepted risk, no code change.**
+
+## 5. `var-in-href`
+
+`app/templates/studio_project.html:265` renders `href="{{ item.url }}"` for the
+download list. `item.url` is built in `studio_service.downloads()` as
+`f"/studio/download/{project_id}/{relative}"`, so the scheme is always a
+relative path the server produced; a project file cannot inject `javascript:`.
+Jinja autoescaping covers the quote case.
+
+**Verdict: false positive, no code change.** Revisit only if `item.url` ever
+starts carrying a value read from a manifest or a request.
 
 ## Re-running
 
