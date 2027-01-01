@@ -11,10 +11,23 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _resolve_hf_revision(*args, **kwargs):
+    """Load the shared resolver after establishing the script import root."""
+    from hf_revision import resolve_hf_revision
+
+    return resolve_hf_revision(*args, **kwargs)
+
 
 DEFAULT_REPO = os.getenv("HF_WRITER_DATA_REPO", "youssine/taleforge-writer-data")
 
@@ -68,6 +81,9 @@ def upload(args: argparse.Namespace) -> int:
         )
         print(f"uploaded {path} to {repo}/{args.path_in_repo or path.name}")
         return 0
+    revision = _resolve_hf_revision(
+        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset", api=api
+    )
     remote: List[Dict[str, Any]] = []
     try:
         cached = hf_hub_download(
@@ -75,6 +91,7 @@ def upload(args: argparse.Namespace) -> int:
             filename=args.path_in_repo or "writer_feedback.jsonl",
             repo_type="dataset",
             token=token,
+            revision=revision,
         )
         for line in Path(cached).read_text(encoding="utf-8").splitlines():
             try:
@@ -117,13 +134,18 @@ def download(args: argparse.Namespace) -> int:
         raise SystemExit("HF_TOKEN is required")
     from huggingface_hub import hf_hub_download
 
+    repo = args.repo or DEFAULT_REPO
+    revision = _resolve_hf_revision(
+        "HF_WRITER_DATA_REVISION", repo_id=repo, repo_type="dataset"
+    )
     target = Path(args.out)
     target.parent.mkdir(parents=True, exist_ok=True)
     local = hf_hub_download(
-        repo_id=args.repo or DEFAULT_REPO,
+        repo_id=repo,
         filename="writer_feedback.jsonl",
         repo_type="dataset",
         token=token,
+        revision=revision,
     )
     target.write_bytes(Path(local).read_bytes())
     print(f"downloaded {target}")

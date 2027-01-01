@@ -73,6 +73,18 @@ SCREEN_PLACEHOLDER = colors.HexColor("#E8DCC7")
 SCREEN_ACCENT = colors.HexColor("#2F6B5E")
 
 
+def _image_roots(output_dir: Path) -> tuple:
+    """Directories that may hold artwork this renderer is allowed to open."""
+    from flask import current_app, has_app_context
+
+    from app.services.storage_paths import storage_roots
+
+    roots = list(storage_roots(current_app.config)) if has_app_context() else []
+    if output_dir not in roots:
+        roots.append(output_dir)
+    return tuple(roots)
+
+
 class RenderService:
     def __init__(self, output_dir: str = "./output", fonts: Optional[FontBook] = None) -> None:
         self.output_dir = Path(output_dir)
@@ -293,6 +305,7 @@ class RenderService:
                 prepared_front = prepress.prepare_cover_panel(
                     front_image, "front", str(self.output_dir / "prepress" / "cover_front.jpg"),
                     trim_size=trim_size, bleed_mm=bleed_mm,
+                    allowed_roots=_image_roots(self.output_dir),
                 )
                 front_image = prepared_front["output"]
                 prepress_info["front"] = prepared_front
@@ -300,6 +313,7 @@ class RenderService:
                 prepared_back = prepress.prepare_cover_panel(
                     back_image, "back", str(self.output_dir / "prepress" / "cover_back.jpg"),
                     trim_size=trim_size, bleed_mm=bleed_mm,
+                    allowed_roots=_image_roots(self.output_dir),
                 )
                 back_image = prepared_back["output"]
                 prepress_info["back"] = prepared_back
@@ -1162,14 +1176,16 @@ class RenderService:
                 )
                 output = self.output_dir / "prepress" / f"wide_{Path(image_path).stem}.jpg"
                 cache[key] = prepress.prepare_image(
-                    image_path, wide_layout, str(output), mode="cover"
+                    image_path, wide_layout, str(output), mode="cover",
+                    allowed_roots=_image_roots(self.output_dir),
                 )["output"]
             return cache[key]
         key = (resolved, layout.outer_side)
         if key not in cache:
             output = self.output_dir / "prepress" / f"{Path(image_path).stem}_{layout.outer_side}.jpg"
             cache[key] = prepress.prepare_image(
-                image_path, layout, str(output), mode="cover"
+                image_path, layout, str(output), mode="cover",
+                allowed_roots=_image_roots(self.output_dir),
             )["output"]
         return cache[key]
 
@@ -1254,7 +1270,8 @@ class RenderService:
             image = _ImageOps.exif_transpose(handle).convert("RGB")
         image.thumbnail((max_width, max_height), _Image.Resampling.LANCZOS)
         digest = hashlib.sha1(
-            f"{image_path}:{max_width}x{max_height}:{quality}".encode("utf-8")
+            f"{image_path}:{max_width}x{max_height}:{quality}".encode("utf-8"),
+            usedforsecurity=False,
         ).hexdigest()[:12]
         target = Path(temp_dir) / f"screen-{digest}.jpg"
 

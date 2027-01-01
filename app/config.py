@@ -36,6 +36,10 @@ class Config:
         "1", "true", "yes", "on",
     }
     TALEFORGE_ACCESS_PIN = _env("TALEFORGE_ACCESS_PIN", "").strip()
+    # Number of reverse proxies that may be trusted to append X-Forwarded-For.
+    # 0 keeps request.remote_addr as the peer address, so a client cannot choose
+    # its own rate-limit key by sending the header.
+    TRUSTED_PROXY_HOPS = int(_env("TRUSTED_PROXY_HOPS", "0") or 0)
     STUDIO_DIR = _env("STUDIO_DIR", str(BASE_DIR / "output" / "studio"))
     STUDIO_JOB_DIR = _env("STUDIO_JOB_DIR", str(BASE_DIR / "output" / "studio_jobs"))
     STUDIO_BACKUP_DIR = _env("STUDIO_BACKUP_DIR", "")
@@ -93,6 +97,7 @@ class DevelopmentConfig(Config):
 
 
 class ProductionConfig(Config):
+    APP_ENV = "production"
     DEBUG = False
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"

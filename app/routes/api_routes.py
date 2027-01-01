@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request
+from werkzeug.utils import safe_join
 
 from app.extensions import db, redis_healthy
 from app.models import Product, Story
@@ -36,9 +38,34 @@ from app.services.story_writer_service import StoryWriterService
 from app.services.quality_service import QualityService
 from app.services.render_service import RenderService
 from app.services.story_service import StoryIdea, StoryService
+from app.services.error_reporting import report_error
+from app.services.storage_paths import (
+    PathNotAllowed,
+    authorize_existing,
+    authorize_output,
+    safe_child,
+    storage_roots,
+)
 from app.services.vector_service import VectorService, seed_story_documents
 
 api_bp = Blueprint("api", __name__)
+
+_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+_ICC_SUFFIXES = {".icc", ".icm"}
+
+
+class InvalidPayload(ValueError):
+    """A JSON field is missing, non-numeric, or out of range."""
+
+
+@api_bp.errorhandler(PathNotAllowed)
+def _handle_path_not_allowed(_error: PathNotAllowed):
+    return jsonify({"error": "path_not_allowed"}), 400
+
+
+@api_bp.errorhandler(InvalidPayload)
+def _handle_invalid_payload(_error: InvalidPayload):
+    return jsonify({"error": "invalid_payload"}), 400
 
 
 def _payload() -> dict:
@@ -49,6 +76,98 @@ def _out_dir() -> Path:
     path = Path(current_app.config["OUTPUT_DIR"])
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _roots() -> tuple:
+    return storage_roots(current_app.config)
+
+
+def _root_for(path: Path, roots: tuple) -> Path:
+    for root in roots:
+        if path.is_relative_to(root):
+            return root
+    raise PathNotAllowed()
+
+
+def _number(payload: dict, key: str, default, *, minimum: float = 0.0) -> float:
+    value = payload.get(key, default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise InvalidPayload(key) from None
+    if not math.isfinite(number) or number < minimum:
+        raise InvalidPayload(key)
+    return number
+
+
+def _existing(payload: dict, key: str, roots: tuple, suffixes=None):
+    value = payload.get(key)
+    if value in (None, ""):
+        return None
+    return authorize_existing(value, roots, suffixes=suffixes)
+
+
+def _existing_list(payload: dict, key: str, roots: tuple, suffixes=None) -> list:
+    values = payload.get(key) or []
+    if not isinstance(values, list):
+        raise InvalidPayload(key)
+    return [authorize_existing(value, roots, suffixes=suffixes) for value in values]
+
+
+_QUALITY_IMAGE_ROOTS = {
+    "output": "OUTPUT_DIR",
+    "studio": "STUDIO_DIR",
+    "private": "PRIVATE_DATA_DIR",
+    "generated": "GENERATED_DIR",
+    "references": "REFERENCE_DIR",
+}
+_QUALITY_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def _resolve_quality_image_path(root_name: object, relative_path: object) -> Path:
+    """Resolve an image strictly beneath a configured TaleForge storage root."""
+    if not isinstance(root_name, str) or root_name not in _QUALITY_IMAGE_ROOTS:
+        raise LookupError("invalid_image_root")
+    if not isinstance(relative_path, str) or not relative_path:
+        raise ValueError("invalid_image_path")
+
+    # Only POSIX-style relative paths are accepted by this API on every host OS.
+    # Reject platform-specific roots, traversal, empty/dot components and NULs
+    # before joining anything to a trusted storage directory.
+    if (
+        "\\x00" in relative_path
+        or "\\\\" in relative_path
+        or ":" in relative_path
+        or relative_path.startswith(("/", "~"))
+    ):
+        raise ValueError("invalid_image_path")
+    parts = relative_path.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("invalid_image_path")
+    if Path(parts[-1]).suffix.lower() not in _QUALITY_IMAGE_SUFFIXES:
+        raise ValueError("invalid_image_path")
+
+    config_key = _QUALITY_IMAGE_ROOTS[root_name]
+    configured_root = current_app.config.get(config_key)
+    if not configured_root:
+        raise LookupError("invalid_image_root")
+    try:
+        root = Path(configured_root).resolve(strict=True)
+        if not root.is_dir():
+            raise LookupError("invalid_image_root")
+        safe_candidate = safe_join(str(root), relative_path)
+        if safe_candidate is None:
+            raise ValueError("invalid_image_path")
+        candidate = Path(safe_candidate).resolve(strict=True)
+        candidate.relative_to(root)
+    except LookupError:
+        raise
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError("invalid_image_path") from exc
+
+    if not candidate.is_file():
+        raise ValueError("invalid_image_path")
+    return candidate
 
 
 # ---------- health ----------
@@ -235,7 +354,16 @@ def market_analyze():
 @api_bp.route("/series/assess", methods=["POST"])
 def series_assess():
     payload = _payload()
-    idea = payload.get("idea", payload)
+    idea = dict(payload.get("idea") or payload)
+    for identity_key in (
+        "account_identity",
+        "creative_identity",
+        "publisher_identity",
+        "narrative_form",
+        "narrative_intent",
+    ):
+        if identity_key not in idea and payload.get(identity_key) is not None:
+            idea[identity_key] = payload[identity_key]
     if not idea.get("title"):
         return jsonify({"error": "title_required"}), 400
     market = MarketResearchService().analyze_idea(idea) if payload.get("with_market", True) else None
@@ -245,7 +373,16 @@ def series_assess():
 @api_bp.route("/story/brief", methods=["POST"])
 def story_brief():
     payload = _payload()
-    idea = payload.get("idea", payload)
+    idea = dict(payload.get("idea") or payload)
+    for identity_key in (
+        "account_identity",
+        "creative_identity",
+        "publisher_identity",
+        "narrative_form",
+        "narrative_intent",
+    ):
+        if identity_key not in idea and payload.get(identity_key) is not None:
+            idea[identity_key] = payload[identity_key]
     if not idea.get("title"):
         return jsonify({"error": "title_required"}), 400
     director = StoryDirectorService()
@@ -263,7 +400,16 @@ def story_brief():
 @api_bp.route("/story/write", methods=["POST"])
 def story_write():
     payload = _payload()
-    idea = payload.get("idea", payload)
+    idea = dict(payload.get("idea") or payload)
+    for identity_key in (
+        "account_identity",
+        "creative_identity",
+        "publisher_identity",
+        "narrative_form",
+        "narrative_intent",
+    ):
+        if identity_key not in idea and payload.get(identity_key) is not None:
+            idea[identity_key] = payload[identity_key]
     if not idea.get("title"):
         return jsonify({"error": "title_required"}), 400
 
@@ -328,44 +474,54 @@ def images_generate():
     prompt = payload.get("prompt")
     if not prompt:
         return jsonify({"error": "prompt_required"}), 400
+    roots = _roots()
+    destination = authorize_output(
+        payload.get("output_path") or str(_out_dir() / "scene.png"), roots, suffixes=_IMAGE_SUFFIXES
+    )
+    reference = _existing(payload, "reference_image_path", roots, _IMAGE_SUFFIXES)
     try:
         result = ImageEngineService().generate(
             prompt,
-            payload.get("output_path", str(_out_dir() / "scene.png")),
+            str(destination),
             seed=payload.get("seed"),
-            steps=int(payload.get("steps", 32)),
-            cfg_scale=float(payload.get("cfg_scale", 5.5)),
-            reference_image_path=payload.get("reference_image_path"),
+            steps=int(_number(payload, "steps", 32, minimum=1)),
+            cfg_scale=_number(payload, "cfg_scale", 5.5),
+            reference_image_path=str(reference) if reference else None,
             identity_method=payload.get("identity_method"),
             reference_strength=payload.get("reference_strength"),
         )
     except Exception as exc:
-        return jsonify({"error": "image_generation_failed", "message": str(exc)}), 400
+        return jsonify(report_error(exc, "image_generation_failed")), 400
     return jsonify(result.to_dict())
 
 
 @api_bp.route("/print/prepare", methods=["POST"])
 def print_prepare():
     payload = _payload()
-    source = payload.get("source_image")
-    if not source or not Path(source).exists():
-        return jsonify({"error": "source_image_not_found"}), 400
+    roots = _roots()
+    source = authorize_existing(payload.get("source_image"), roots, suffixes=_IMAGE_SUFFIXES)
+    destination = authorize_output(
+        payload.get("output_path") or str(source.with_name(f"{source.stem}.print.png")),
+        roots,
+        suffixes=_IMAGE_SUFFIXES,
+    )
+    icc = _existing(payload, "icc_profile", roots, _ICC_SUFFIXES)
     layout = PageLayoutService.build_layout(
         trim_size=payload.get("trim_size", "US_6_X_9"),
         page_type=payload.get("page_type", "full_bleed"),
-        bleed_mm=float(payload.get("bleed_mm", 3.0)),
+        bleed_mm=_number(payload, "bleed_mm", 3.0),
     )
-    try:
-        result = PrintImageService().prepare(
-            source,
-            layout,
-            payload.get("output_path"),
-            mode=payload.get("mode", "cover"),
-            cmyk=bool(payload.get("cmyk", False)),
-            icc_profile=payload.get("icc_profile"),
-        )
-    except Exception as exc:
-        return jsonify({"error": "print_prepare_failed", "message": str(exc)}), 400
+    # Only the two roots this request named: the artwork's and the page's.
+    print_roots = list(dict.fromkeys((_root_for(source, roots), _root_for(destination, roots))))
+    result = PrintImageService().prepare(
+        str(source),
+        layout,
+        str(destination),
+        mode=payload.get("mode", "cover"),
+        cmyk=bool(payload.get("cmyk", False)),
+        icc_profile=str(icc) if icc else None,
+        allowed_roots=print_roots,
+    )
     return jsonify(result)
 
 
@@ -378,7 +534,7 @@ def render_cover():
         payload.get("title", "Luna and the Lantern Forest"),
         payload.get("subtitle", "A story of courage and friendship"),
         payload.get("author", ""),
-        output_name=payload.get("output_name", "cover_output.pdf"),
+        output_name=str(safe_child(_out_dir(), payload.get("output_name") or "cover_output.pdf")),
         trim_size=payload.get("trim_size", "US_6_X_9"),
         include_guides=bool(payload.get("guides", False)),
     )
@@ -393,13 +549,15 @@ def render_story():
         "She carried a small lantern and a brave heart, even though she felt afraid.",
         "And she learned that courage is choosing to help, even when fear is strong.",
     ]
+    roots = _roots()
+    page_images = [str(path) for path in _existing_list(payload, "page_images", roots, _IMAGE_SUFFIXES)]
     service = RenderService(_out_dir())
     path = service.render_story_pdf(
         pages,
-        output_name=payload.get("output_name", "storybook.pdf"),
+        output_name=str(safe_child(_out_dir(), payload.get("output_name") or "storybook.pdf")),
         title=payload.get("title", "Luna and the Lantern Forest"),
         trim_size=payload.get("trim_size", "US_6_X_9"),
-        page_images=payload.get("page_images"),
+        page_images=page_images or None,
         include_guides=bool(payload.get("guides", False)),
     )
     return jsonify({"path": path, "pages": len(pages)})
@@ -417,7 +575,7 @@ def render_wrap_cover():
         page_count=int(payload.get("page_count", 32)),
         trim_size=payload.get("trim_size", "US_6_X_9"),
         paper=payload.get("paper", "white"),
-        output_name=payload.get("output_name", "cover_wrap.pdf"),
+        output_name=str(safe_child(_out_dir(), payload.get("output_name") or "cover_wrap.pdf")),
         crop_marks=bool(payload.get("crop_marks", True)),
         include_guides=bool(payload.get("guides", False)),
         language=payload.get("language", "en"),
@@ -428,24 +586,32 @@ def render_wrap_cover():
 @api_bp.route("/export/bundle", methods=["POST"])
 def export_bundle():
     payload = _payload()
-    service = ExportService(_out_dir())
+    roots = _roots()
+    files = [str(path) for path in _existing_list(payload, "files", roots)]
+    service = ExportService(_out_dir(), allowed_roots=[str(root) for root in roots])
     directory = service.create_bundle(
         payload.get("product_name", "demo_product"),
-        payload.get("files", []),
+        files,
         metadata=payload.get("metadata"),
+        allowed_roots=roots,
     )
-    zip_path = service.zip_bundle(directory) if payload.get("zip", True) else None
+    zip_path = (
+        service.zip_bundle(directory, allowed_roots=roots) if payload.get("zip", True) else None
+    )
     return jsonify({"path": directory, "zip": zip_path})
 
 
 @api_bp.route("/export/print-bundle", methods=["POST"])
 def print_bundle():
     payload = _payload()
+    roots = _roots()
+    files = [str(path) for path in _existing_list(payload, "files", roots)]
     manifest = PrintBundleService.create_print_bundle(
         payload.get("product_name", "demo_product"),
-        payload.get("files", []),
-        payload.get("output_dir", str(_out_dir() / "print_bundle")),
+        files,
+        payload.get("output_dir") or str(_out_dir() / "print_bundle"),
         payload.get("specs"),
+        allowed_roots=roots,
     )
     return jsonify(manifest)
 
@@ -515,7 +681,7 @@ def bilingual_build():
             mode=payload.get("mode", "stacked"),
         )
     except ValueError as exc:
-        return jsonify({"error": "invalid_bilingual_request", "message": str(exc)}), 400
+        return jsonify(report_error(exc, "invalid_bilingual_request")), 400
     return jsonify({**book.to_dict(), "alignment_problems": BilingualService.alignment_report(book)})
 
 
@@ -567,12 +733,14 @@ def multilingual_story():
 @api_bp.route("/coloring/page", methods=["POST"])
 def coloring_page():
     payload = _payload()
-    source = payload.get("source_image")
-    if not source or not Path(source).exists():
-        return jsonify({"error": "source_image_not_found"}), 400
-    path = ColoringService.generate_coloring_page(
-        source, payload.get("output_path", str(_out_dir() / "coloring_page.png"))
+    roots = _roots()
+    source = authorize_existing(payload.get("source_image"), roots, suffixes=_IMAGE_SUFFIXES)
+    destination = authorize_output(
+        payload.get("output_path") or str(_out_dir() / "coloring_page.png"),
+        roots,
+        suffixes=_IMAGE_SUFFIXES,
     )
+    path = ColoringService.generate_coloring_page(str(source), str(destination))
     return jsonify({"path": path})
 
 
@@ -585,20 +753,23 @@ def ebook():
     if not variants:
         return jsonify({"error": "unsupported_language"}), 400
     variant = variants[0]
+    roots = _roots()
+    cover = _existing(payload, "cover_image", roots, _IMAGE_SUFFIXES)
+    page_images = [str(path) for path in _existing_list(payload, "page_images", roots, _IMAGE_SUFFIXES)]
     try:
         path = EbookService.create_epub(
             variant.title,
             variant.paragraphs,
             str(_out_dir() / f"ebook_{variant.language}.epub"),
             language=variant.language,
-            cover_image=payload.get("cover_image"),
+            cover_image=str(cover) if cover else None,
             pages=payload.get("pages"),
-            page_images=payload.get("page_images"),
+            page_images=page_images or None,
             trim_size=payload.get("trim_size", "US_6_X_9"),
             reading_direction=payload.get("reading_direction", "ltr"),
         )
     except EbookValidationError as exc:
-        return jsonify({"error": "ebook_validation_failed", "message": str(exc)}), 400
+        return jsonify(report_error(exc, "ebook_validation_failed")), 400
     return jsonify({"path": path, "language": variant.language})
 
 
@@ -618,17 +789,21 @@ def quality():
 @api_bp.route("/images/fit", methods=["POST"])
 def images_fit():
     payload = _payload()
-    source = payload.get("source_image")
-    if not source or not Path(source).exists():
-        return jsonify({"error": "source_image_not_found"}), 400
+    roots = _roots()
+    source = authorize_existing(payload.get("source_image"), roots, suffixes=_IMAGE_SUFFIXES)
+    destination = authorize_output(
+        payload.get("output_image") or str(_out_dir() / "page_fitted.png"),
+        roots,
+        suffixes=_IMAGE_SUFFIXES,
+    )
     path = ImageFitService.fit_to_page(
-        source,
-        payload.get("output_image", str(_out_dir() / "page_fitted.png")),
-        float(payload.get("page_width_mm", 152.4)),
-        float(payload.get("page_height_mm", 228.6)),
-        float(payload.get("bleed_mm", 3.0)),
-        float(payload.get("safe_margin_mm", 12.0)),
-        int(payload.get("dpi", 300)),
+        str(source),
+        str(destination),
+        _number(payload, "page_width_mm", 152.4, minimum=1.0),
+        _number(payload, "page_height_mm", 228.6, minimum=1.0),
+        _number(payload, "bleed_mm", 3.0),
+        _number(payload, "safe_margin_mm", 12.0),
+        int(_number(payload, "dpi", 300, minimum=72)),
         payload.get("mode", "cover"),
     )
     return jsonify({"path": path, "resolution": ImageFitService.check_print_resolution(path)})
@@ -637,28 +812,54 @@ def images_fit():
 @api_bp.route("/quality/image", methods=["POST"])
 def quality_image():
     payload = _payload()
-    path = payload.get("image")
-    if not path or not Path(path).exists():
-        return jsonify({"error": "image_not_found"}), 400
-    page = (
-        float(payload.get("page_width_mm", 152.4)),
-        float(payload.get("page_height_mm", 228.6)),
+    try:
+        path = _resolve_quality_image_path(payload.get("root"), payload.get("image"))
+    except LookupError:
+        return jsonify({"error": "invalid_image_root"}), 400
+    except ValueError:
+        return jsonify({"error": "invalid_image_path"}), 400
+
+    try:
+        page = (
+            float(payload.get("page_width_mm", 152.4)),
+            float(payload.get("page_height_mm", 228.6)),
+        )
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "invalid_page_dimensions"}), 400
+    if not all(math.isfinite(value) and value > 0 for value in page):
+        return jsonify({"error": "invalid_page_dimensions"}), 400
+
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return jsonify({"error": "image_unreadable"}), 404
+
+    return jsonify(
+        QualityService.evaluate_image(
+            path.name,
+            page_mm=page,
+            image_bytes=data,
+        )
     )
-    return jsonify(QualityService.evaluate_image(path, page_mm=page))
 
 
 @api_bp.route("/images/cmyk", methods=["POST"])
 def images_cmyk():
     payload = _payload()
-    source = payload.get("source_image")
-    if not source or not Path(source).exists():
-        return jsonify({"error": "source_image_not_found"}), 400
+    roots = _roots()
+    source = authorize_existing(payload.get("source_image"), roots, suffixes=_IMAGE_SUFFIXES)
+    destination = authorize_output(
+        payload.get("output_image") or str(_out_dir() / "artwork_cmyk.jpg"),
+        roots,
+        suffixes=_IMAGE_SUFFIXES,
+    )
+    icc = _existing(payload, "icc_profile", roots, _ICC_SUFFIXES)
     return jsonify(
         ImageFitService.convert_to_cmyk(
-            source,
-            payload.get("output_image", str(_out_dir() / "artwork_cmyk.jpg")),
-            payload.get("icc_profile"),
-            int(payload.get("dpi", 300)),
+            str(source),
+            str(destination),
+            str(icc) if icc else None,
+            int(_number(payload, "dpi", 300, minimum=72)),
         )
     )
 
@@ -684,7 +885,7 @@ def kaggle_search():
     try:
         return jsonify({"items": KaggleService().search_datasets(query)})
     except Exception as exc:
-        return jsonify({"error": "kaggle_failed", "message": str(exc)}), 400
+        return jsonify(report_error(exc, "kaggle_failed")), 400
 
 
 @api_bp.route("/kaggle/download", methods=["POST"])
@@ -695,7 +896,7 @@ def kaggle_download():
     try:
         manifest = KaggleService().download_dataset(dataset_ref, _payload().get("unzip", True))
     except Exception as exc:  # credentials / network issues
-        return jsonify({"error": "kaggle_failed", "message": str(exc)}), 400
+        return jsonify(report_error(exc, "kaggle_failed")), 400
     return jsonify({"status": "ok", **manifest})
 
 

@@ -100,6 +100,26 @@ def extract_json(text: str) -> Any:
     return None
 
 
+RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+_NETWORK_ERRORS = tuple(
+    getattr(requests.exceptions, name)
+    for name in ("Timeout", "ConnectionError", "ChunkedEncodingError")
+    if hasattr(requests.exceptions, name)
+)
+
+
+def http_status_of(error: BaseException) -> Optional[int]:
+    return getattr(getattr(error, "response", None), "status_code", None)
+
+
+def is_retryable_error(error: BaseException) -> bool:
+    """A 4xx that will never succeed must not be retried: it costs money and time."""
+    status = http_status_of(error)
+    if status is not None:
+        return status in RETRYABLE_STATUS or status >= 500
+    return isinstance(error, _NETWORK_ERRORS)
+
+
 class LLMClient:
     def __init__(self) -> None:
         self.provider = os.getenv("LLM_PROVIDER", "").strip().lower()
@@ -108,6 +128,7 @@ class LLMClient:
         self.api_key = os.getenv("LLM_API_KEY", "").strip() or os.getenv("HF_TOKEN", "").strip()
         self.timeout = float(os.getenv("LLM_TIMEOUT", "120"))
         self.max_retries = int(os.getenv("LLM_MAX_RETRIES", "2"))
+        self.retry_base = max(0.0, float(os.getenv("LLM_RETRY_BASE_SECONDS", "1.5")))
         self.temperature = float(os.getenv("LLM_TEMPERATURE", "1.0"))
         self.top_p = float(os.getenv("LLM_TOP_P", "0.95"))
         self.top_k = int(os.getenv("LLM_TOP_K", "64"))
@@ -131,6 +152,28 @@ class LLMClient:
         if self.provider == "ollama":
             self.base_url = self.base_url or DEFAULT_OLLAMA_BASE_URL
             self.model = self.model or WRITER_MODEL
+
+    def _backoff_seconds(self, attempt: int, error: BaseException) -> float:
+        """Exponential-ish backoff that honours a provider ``Retry-After``."""
+        response = getattr(error, "response", None)
+        retry_after = None
+        if response is not None:
+            try:
+                retry_after = float(response.headers.get("Retry-After"))
+            except (TypeError, ValueError):
+                retry_after = None
+        base = self.retry_base * (attempt + 1)
+        if retry_after is not None:
+            base = max(base, min(retry_after, 30.0))
+        return base
+
+    def _should_retry(self, attempt: int, error: BaseException) -> bool:
+        return attempt < self.max_retries and is_retryable_error(error)
+
+    @staticmethod
+    def _describe(error: Optional[BaseException]) -> str:
+        status = http_status_of(error) if error else None
+        return f"HTTP {status}: {error}" if status else str(error)
 
     # ------------------------------------------------------------------ status
     @property
@@ -167,7 +210,8 @@ class LLMClient:
         """List installed Ollama models from the native ``/api/tags`` endpoint."""
         if self.provider != "ollama":
             return []
-        response = requests.get(f"{self.base_url}/api/tags", timeout=min(self.timeout, 15))
+        model_list_timeout = min(self.timeout, 15)
+        response = requests.get(f"{self.base_url}/api/tags", timeout=model_list_timeout)
         response.raise_for_status()
         data = response.json()
         return [
@@ -237,10 +281,11 @@ class LLMClient:
                 )
             except Exception as exc:  # network / quota / malformed
                 last_error = exc
-                if attempt < self.max_retries:
-                    time.sleep(1.5 * (attempt + 1))
+                if not self._should_retry(attempt, exc):
+                    break
+                time.sleep(self._backoff_seconds(attempt, exc))
 
-        raise LLMError(f"{self.provider} call failed: {last_error}")
+        raise LLMError(f"{self.provider} call failed: {self._describe(last_error)}")
 
     def complete_vision(
         self,
@@ -279,9 +324,10 @@ class LLMClient:
                 )
             except Exception as exc:  # noqa: BLE001 - retry provider failures
                 last_error = exc
-                if attempt < self.max_retries:
-                    time.sleep(1.5 * (attempt + 1))
-        raise LLMError(f"{self.provider} vision call failed: {last_error}")
+                if not self._should_retry(attempt, exc):
+                    break
+                time.sleep(self._backoff_seconds(attempt, exc))
+        raise LLMError(f"{self.provider} vision call failed: {self._describe(last_error)}")
 
     # --------------------------------------------------------------- backends
     def _call_openai(self, system, user, temperature, max_tokens, json_mode, top_p=None):

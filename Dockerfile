@@ -12,8 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ghostscript poppler-utils qpdf icc-profiles-free \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-lite.txt requirements-orchestration.txt \
+     requirements-optional.txt requirements-full.txt ./
+RUN pip install --no-cache-dir -r requirements-full.txt
 
 COPY . .
 

@@ -9,6 +9,34 @@ permissions:
   contents: read
 
 jobs:
+  locked-install:
+    name: Locked install (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the interpreter in the image, 3.13 the one in CI and Kaggle.
+        python-version: ["3.11", "3.13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the hashed lock into an empty environment
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements-dev.lock.txt
+
+      - name: Prove the app imports and the layout is honest
+        run: |
+          python -c "from app import create_app; create_app(); print('app ok')"
+          python -m pytest -q tests/test_requirements_layout.py tests/test_error_disclosure.py
+
   release-readiness:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -34,7 +62,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ghostscript poppler-utils qpdf default-jre-headless
+            ghostscript poppler-utils qpdf default-jre-headless redis-server
           # Extra ICC profiles are helpful but Ghostscript ships a CMYK fallback.
           sudo apt-get install -y --no-install-recommends icc-profiles-free || true
           # EPUBCheck is optional: the Python validator is always the gate.
@@ -47,6 +75,7 @@ jobs:
           gs --version
           pdffonts -v | head -2
           qpdf --version
+          redis-server --version
           epubcheck --version || echo "EPUBCheck package unavailable; using the built-in validator"
 
       - name: Install Python dependencies
@@ -56,6 +85,12 @@ jobs:
 
       - name: Full local quality and security verification
         run: python scripts/verify_local.py --security
+
+      - name: Dependency advisory gate
+        run: |
+          pip-audit -r requirements.lock.txt --format=json --output /tmp/audit.json || true
+          python scripts/audit_gate.py --report /tmp/audit.json \
+            --allowlist security/dependency-allowlist.json --strict-allowlist
 
       - name: Build the complete commercial pack
         run: python scripts/produce_full_book.py --demo --no-llm --out output/ci
@@ -91,6 +126,7 @@ jobs:
           name: release-evidence
           path: |
             output/verification/local_verification.json
+            output/verification/bandit_full.json
             output/ci/release_report.json
             output/ci/epub_validation.json
           if-no-files-found: warn

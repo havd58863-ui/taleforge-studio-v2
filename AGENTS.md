@@ -21,6 +21,9 @@
   stages, Kaggle Full Auto, editorial gates, and release readiness.
 - [TaleForge art direction](.agents/skills/taleforge-art-direction/SKILL.md) —
   references, SDXL/IP-Adapter, scene consistency, and 300 DPI print art.
+- [TaleForge literary author](.agents/skills/taleforge-literary-author/SKILL.md) —
+  story-form selection, identity-preserving literary craft, narrative variety,
+  mystery, memory, emotional resonance, and picture-book writing.
 - Path-scoped rules live in `.agents/skills/*.paths.md` and apply only when
   editing their listed files.
 

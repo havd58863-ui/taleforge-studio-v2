@@ -1,0 +1,4 @@
+# Everything, for the container image and a workstation that needs every extra.
+# Not needed to boot the API, render a book, or run CI: use requirements.txt.
+-r requirements.txt
+-r requirements-optional.txt

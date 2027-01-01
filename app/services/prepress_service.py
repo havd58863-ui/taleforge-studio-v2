@@ -30,6 +30,7 @@ from app.services.page_layout_service import (
     PageLayoutSpec,
 )
 from app.services.print_image_service import PrintImageService
+from app.services.storage_paths import AllowedRoots
 
 DEFAULT_TIC_LIMIT = 240.0
 # Leave headroom for the Ghostscript/PDF-X colour conversion, which can lift the
@@ -204,6 +205,8 @@ class PrepressService:
         output_path: str,
         mode: str = "cover",
         allow_upscale: bool = True,
+        *,
+        allowed_roots: AllowedRoots,
     ) -> Dict[str, Any]:
         """Call PrintImageService.prepare, convert to CMYK and enforce TIC."""
         prepared = self.print_images.prepare(
@@ -214,6 +217,7 @@ class PrepressService:
             allow_upscale=allow_upscale,
             cmyk=True,
             icc_profile=self.cmyk_profile,
+            allowed_roots=allowed_roots,
         )
         image_limit = max(0.0, self.tic_limit - TIC_HEADROOM)
         tic = self.enforce_image_tic(prepared["output"], prepared["output"], image_limit)
@@ -230,6 +234,8 @@ class PrepressService:
         trim_size: str = "US_6_X_9",
         bleed_mm: float = KDP_BLEED_MM,
         safe_margin_mm: float = KDP_SAFE_MARGIN_MM,
+        *,
+        allowed_roots: AllowedRoots,
     ) -> Dict[str, Any]:
         layout = PageLayoutService.build_interior_layout(
             trim_size=trim_size,
@@ -238,7 +244,9 @@ class PrepressService:
             bleed_mm=bleed_mm,
             safe_margin_mm=safe_margin_mm,
         )
-        return self.prepare_image(source_image, layout, output_path, mode="cover")
+        return self.prepare_image(
+            source_image, layout, output_path, mode="cover", allowed_roots=allowed_roots
+        )
 
     # ----------------------------------------------------------------- PDF ink
     @staticmethod

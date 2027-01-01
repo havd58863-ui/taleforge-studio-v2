@@ -174,6 +174,7 @@ class CharacterReferenceService:
                         result = self.engine.generate_with_quality(
                             prompt.to_dict(),
                             str(path),
+                            allowed_root=str(char_dir.resolve()),
                             seed=seed,
                             reference_image_path=reference,
                             page_mm=_page_mm(width, height),
@@ -236,33 +237,34 @@ class CharacterReferenceService:
             )
 
         sheet = self._compose_sheet(manifest_characters, output)
-        approved = bool(
-            approve
-            and all(character["passed"] for character in manifest_characters)
-            and sheet["quality"]["passed"]
-        )
+        automated_checks = {
+            "all_characters": all(character["passed"] for character in manifest_characters),
+            "close_medium_full": all(
+                bool(character["images"]["close"])
+                and bool(character["images"]["medium"])
+                and bool(character["images"]["full"])
+                for character in manifest_characters
+            ),
+            "sheet": bool(sheet["quality"]["passed"]),
+        }
+        automated_checks_passed = all(automated_checks.values())
         manifest = {
             "schema": "taleforge.character_references.v1",
             "book": book.get("title"),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "engine": self.engine.status(),
-            "approved": approved,
+            # The legacy --approve flag is only a request for human review.
+            # Automated metrics must never set the publication approval bit.
+            "approved": False,
             "approval": {
                 "requested": bool(approve),
-                "approved_by": "automated-quality-gate" if approved else None,
-                "approved_at": datetime.now(timezone.utc).isoformat() if approved else None,
-                "checks": {
-                    "all_characters": all(
-                        character["passed"] for character in manifest_characters
-                    ),
-                    "close_medium_full": all(
-                        bool(character["images"]["close"])
-                        and bool(character["images"]["medium"])
-                        and bool(character["images"]["full"])
-                        for character in manifest_characters
-                    ),
-                    "sheet": bool(sheet["quality"]["passed"]),
-                },
+                "status": "pending_human_review",
+                "method": "manual_visual_review_required",
+                "approved_by": None,
+                "approved_at": None,
+                "pack_fingerprint": None,
+                "automated_checks_passed": automated_checks_passed,
+                "checks": automated_checks,
             },
             "characters": manifest_characters,
             "sheet": sheet,
@@ -327,7 +329,8 @@ class CharacterReferenceService:
         sheet.save(sheet_path, dpi=(300, 300))
         labeled.save(labeled_path, dpi=(300, 300))
         quality = QualityService.evaluate_image(
-            str(sheet_path),
+            sheet_path.name,
+            allowed_root=str(output.resolve()),
             page_mm=_page_mm(sheet.width, sheet.height),
             target_dpi=300,
             expected_aspect=sheet.width / max(1, sheet.height),

@@ -21,8 +21,19 @@ fi
 PERSIST="${TALEFORGE_HOME:-$DRIVE_HOME}"
 RUNTIME_VENV="${TALEFORGE_VENV:-/content/taleforge-venv}"
 CACHE_ROOT="${TALEFORGE_CACHE:-/content/.cache/taleforge}"
+SECRET_KEY_FILE="$PERSIST/secrets/secret_key"
 
-mkdir -p "$PERSIST"/{archives,models/ollama,models/comfyui/checkpoints,models/comfyui/loras,models/huggingface,models/loras,studio,studio_jobs,output,backups,private,tools,prefect}
+# Keep Flask session signing material on the persistent private drive.
+umask 077
+mkdir -p "$PERSIST/secrets"
+if [ -n "${SECRET_KEY:-}" ] && [ "${#SECRET_KEY}" -ge 32 ] && [ "$SECRET_KEY" != "dev-secret-key" ]; then
+  printf '%s' "$SECRET_KEY" > "$SECRET_KEY_FILE"
+elif [ ! -s "$SECRET_KEY_FILE" ] || [ "$(wc -c < "$SECRET_KEY_FILE")" -lt 32 ]; then
+  python -c 'import secrets; print(secrets.token_urlsafe(48))' > "$SECRET_KEY_FILE"
+fi
+chmod 600 "$SECRET_KEY_FILE"
+
+mkdir -p "$PERSIST"/{archives,models/ollama,models/comfyui/checkpoints,models/comfyui/loras,models/huggingface,models/loras,studio,studio_jobs,output,backups,private/private_cache,private/datasets,private/generated,private/references,vector_store,tools,prefect}
 mkdir -p "$RUNTIME_VENV" "$CACHE_ROOT/pip" "$CACHE_ROOT/tmp"
 
 ENV_FILE="$PERSIST/env.sh"
@@ -35,6 +46,12 @@ export STUDIO_DIR="$PERSIST/studio"
 export STUDIO_JOB_DIR="$PERSIST/studio_jobs"
 export STUDIO_BACKUP_DIR="$PERSIST/backups"
 export OUTPUT_DIR="$PERSIST/output"
+export DATABASE_URL="sqlite:///$PERSIST/taleforge.db"
+export DATASET_DIR="$PERSIST/private/datasets"
+export GENERATED_DIR="$PERSIST/private/generated"
+export REFERENCE_DIR="$PERSIST/private/references"
+export VECTOR_DB_PATH="$PERSIST/vector_store/faiss.index"
+export VECTOR_METADATA_PATH="$PERSIST/vector_store/metadata.json"
 export OLLAMA_MODELS="$PERSIST/models/ollama"
 export COMFYUI_MODELS="$PERSIST/models/comfyui"
 export LORA_DIR="$PERSIST/models/loras"
@@ -47,6 +64,16 @@ export PIP_CACHE_DIR="$CACHE_ROOT/pip"
 export TMPDIR="$CACHE_ROOT/tmp"
 export PATH="$RUNTIME_VENV/bin:\$PATH"
 ENV
+# Read the persistent key in this shell and store a safely quoted export.
+# The key is never printed or committed to the public repository.
+SECRET_KEY_VALUE="$(cat "$SECRET_KEY_FILE")"
+if [ "${#SECRET_KEY_VALUE}" -lt 32 ] || [ "$SECRET_KEY_VALUE" = "dev-secret-key" ]; then
+  echo "Persistent production signing key is missing or invalid." >&2
+  exit 1
+fi
+printf 'export SECRET_KEY=%q\n' "$SECRET_KEY_VALUE" >> "$ENV_FILE"
+export SECRET_KEY="$SECRET_KEY_VALUE"
+unset SECRET_KEY_VALUE
 chmod 600 "$ENV_FILE"
 # shellcheck disable=SC1090
 source "$ENV_FILE"
@@ -159,9 +186,13 @@ source "$ENV_FILE"
 
 if [ "$MODE" = "start" ]; then
   cd "$ROOT"
-  if [ -z "${TALEFORGE_ACCESS_PIN:-}" ]; then
-    echo "TALEFORGE_ACCESS_PIN is empty. Set it in this Colab cell before start:" >&2
-    echo "  %env TALEFORGE_ACCESS_PIN=2468" >&2
+  if [ -z "${TALEFORGE_ACCESS_PIN:-}" ] || [ "${#TALEFORGE_ACCESS_PIN}" -lt 8 ]; then
+    echo "TALEFORGE_ACCESS_PIN must contain at least 8 characters. Set it privately before start:" >&2
+    echo "  %env TALEFORGE_ACCESS_PIN=change-this-private-pin" >&2
+    exit 1
+  fi
+  if [ "${#SECRET_KEY}" -lt 32 ] || [ "$SECRET_KEY" = "dev-secret-key" ]; then
+    echo "A persistent non-default SECRET_KEY is required; rerun setup." >&2
     exit 1
   fi
   bash "$ROOT/scripts/start_prefect_server.sh" start
@@ -176,5 +207,5 @@ echo
 echo "Setup complete. Installed: Python test suite, Ruff, Hypothesis, local static/security tools, Prefect and EPUBCheck."
 echo "Optional LLM-as-a-judge profile: set TALEFORGE_INSTALL_LLM_EVAL=1 before setup to install DeepEval."
 echo "On every new Colab runtime run only:"
-echo "  %env TALEFORGE_ACCESS_PIN=2468"
+echo "  %env TALEFORGE_ACCESS_PIN=change-this-private-pin"
 echo "  !bash $ROOT/scripts/colab_bootstrap.sh start"

@@ -7,14 +7,16 @@ tools, and runs the same deterministic full-book production command used by CI.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 WORK = Path("/kaggle/working")
 JOB_STARTED = time.time()
@@ -76,6 +78,16 @@ def load_job_config() -> None:
             os.environ.setdefault("HF_REPO_ID", str(payload["hf_repo_id"]))
         if payload.get("hf_writer_data_repo"):
             os.environ.setdefault("HF_WRITER_DATA_REPO", str(payload["hf_writer_data_repo"]))
+        if payload.get("approved_reference_fingerprint"):
+            os.environ.setdefault(
+                "TALEFORGE_REFERENCE_FINGERPRINT",
+                str(payload["approved_reference_fingerprint"]),
+            )
+        if payload.get("approved_reference_dataset"):
+            os.environ.setdefault(
+                "TALEFORGE_APPROVED_REFERENCE_DATASET",
+                str(payload["approved_reference_dataset"]),
+            )
 
 
 def load_attached_secrets() -> None:
@@ -100,14 +112,68 @@ def _find_code_root() -> Path | None:
     return None
 
 
+def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
+    """Extract Kaggle code archives without permitting ZIP path traversal."""
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve(strict=True)
+    with zipfile.ZipFile(archive_path) as archive:
+        members = archive.infolist()
+        if len(members) > 10000:
+            raise ValueError("code archive contains too many members")
+        if sum(item.file_size for item in members) > 8 * 1024 * 1024 * 1024:
+            raise ValueError("code archive exceeds the 8 GiB extraction limit")
+
+        planned = []
+        seen = set()
+        for member in members:
+            name = member.filename
+            if not name or "\\x00" in name or "\\\\" in name:
+                raise ValueError("code archive contains an invalid member path")
+            if name.startswith("/"):
+                raise ValueError("code archive contains an absolute path")
+            normalized = name[:-1] if member.is_dir() and name.endswith("/") else name
+            posix = PurePosixPath(normalized)
+            windows = PureWindowsPath(normalized)
+            parts = normalized.split("/")
+            if (
+                posix.is_absolute()
+                or windows.is_absolute()
+                or windows.drive
+                or any(part in {"", ".", ".."} for part in parts)
+            ):
+                raise ValueError("code archive contains an unsafe member path")
+            mode = (member.external_attr >> 16) & 0xFFFF
+            file_type = stat.S_IFMT(mode)
+            if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError("code archive contains a link or special file")
+            target = root.joinpath(*parts)
+            try:
+                resolved = target.resolve(strict=False)
+                resolved.relative_to(root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ValueError("code archive member escapes extraction root") from exc
+            key = str(resolved)
+            if key in seen:
+                raise ValueError("code archive contains duplicate paths")
+            seen.add(key)
+            planned.append((member, resolved, member.is_dir() or stat.S_ISDIR(mode)))
+
+        for member, target, is_dir in planned:
+            if is_dir:
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member, "r") as source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+
+
 def unpack_code() -> None:
     candidates = sorted(INPUT.glob("*/taleforge-code.zip"))
     if not candidates:
         candidates = sorted(INPUT.glob("*/*.zip"))
     if candidates:
         REPO.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(candidates[0]) as archive:
-            archive.extractall(REPO)
+        _safe_extract_zip(candidates[0], REPO)
         log(f"unpacked {candidates[0].name} into {REPO}")
         return
     source = _find_code_root()
@@ -118,6 +184,146 @@ def unpack_code() -> None:
     REPO.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, REPO, dirs_exist_ok=True)
     log(f"copied {source} into {REPO}")
+
+
+def discover_approved_reference_pack() -> Path:
+    """Locate and cryptographically revalidate the exact human-approved private reference pack."""
+    fingerprint = os.getenv("TALEFORGE_REFERENCE_FINGERPRINT", "").strip().lower()
+    dataset_id = os.getenv("TALEFORGE_APPROVED_REFERENCE_DATASET", "").strip()
+    if len(fingerprint) != 64 or any(char not in "0123456789abcdef" for char in fingerprint):
+        raise RuntimeError("publication requires a valid human-approved reference SHA-256")
+    if "/" not in dataset_id:
+        raise RuntimeError("publication requires the exact approved Kaggle reference dataset id")
+    dataset_slug = dataset_id.rsplit("/", 1)[-1]
+    reference_root = (INPUT / dataset_slug / "reference_pack").resolve(strict=True)
+    manifest_path = reference_root / "reference_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("the approved reference dataset has no reference_manifest.json")
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise RuntimeError("approved reference manifest must be a JSON object")
+    root = reference_root.resolve(strict=True)
+
+    def rebase(raw: object) -> str:
+        if not isinstance(raw, str) or not raw.strip():
+            raise RuntimeError("approved reference manifest contains an empty asset path")
+        value = raw.strip().replace("\\\\", "/")
+        posix = PurePosixPath(value)
+        windows = PureWindowsPath(value)
+        if (
+            "\\x00" in value
+            or posix.is_absolute()
+            or windows.drive
+            or any(part in {"", ".", ".."} for part in posix.parts)
+        ):
+            raise RuntimeError("approved reference manifest contains an unsafe asset path")
+        resolved = (root / Path(*posix.parts)).resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_file():
+            raise RuntimeError("approved reference asset is not a file")
+        return str(resolved)
+
+    sheet = manifest.get("sheet") or {}
+    if sheet.get("path"):
+        sheet["path"] = rebase(sheet["path"])
+    for character in manifest.get("characters") or []:
+        for view in ("close", "medium", "full"):
+            for entry in (character.get("images") or {}).get(view) or []:
+                if not isinstance(entry, dict):
+                    raise RuntimeError("approved reference manifest contains a malformed image entry")
+                entry["path"] = rebase(entry.get("path"))
+
+    sys.path.insert(0, str(REPO))
+    from app.services.publication_gate_service import PublicationGateService
+
+    current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+    approval = manifest.get("approval") or {}
+    if (
+        manifest.get("approved") is not True
+        or approval.get("method") != "manual_visual_review"
+        or approval.get("pack_fingerprint") != fingerprint
+        or current_fingerprint != fingerprint
+    ):
+        raise RuntimeError("mounted reference pack does not match the human-approved fingerprint")
+    gate = PublicationGateService.reference_approval(manifest)
+    if gate.get("passed") is not True:
+        raise RuntimeError(f"human-approved reference pack failed verification: {gate.get('reason')}")
+    _verify_approved_scene_probe(reference_root)
+
+    # Kaggle input datasets are read-only; writable normalization happens in build().
+    return root
+
+
+def _verify_approved_scene_probe(reference_root: Path) -> dict:
+    """Verify the exact three scene images and review report that the owner approved."""
+    reference_root = Path(reference_root).resolve(strict=True)
+    approval_root = reference_root.parent
+    manifest_path = reference_root / "reference_manifest.json"
+    report_path = approval_root / "scene_probe_report.json"
+    scene_art_root = approval_root / "scene_art"
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    approval = manifest.get("approval") or {}
+    expected_report_sha = str(approval.get("scene_probe_sha256") or "").strip().lower()
+    if len(expected_report_sha) != 64:
+        raise RuntimeError("human approval is missing the scene-probe report fingerprint")
+    actual_report_sha = hashlib.sha256(report_path.read_bytes()).hexdigest()
+    if actual_report_sha != expected_report_sha:
+        raise RuntimeError("scene probe report changed after human approval")
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    reviews = report.get("reviews") or []
+    if report.get("status") != "PASS" or report.get("failures") != 0 or len(reviews) != 3:
+        raise RuntimeError("approved scene probe must contain exactly three passing scene reviews")
+
+    approved = approval.get("scene_probe_reviews") or []
+    if len(approved) != 3:
+        raise RuntimeError("human approval must bind exactly three scene image digests")
+    approved_by_page = {
+        int(item.get("page") or 0): item
+        for item in approved
+        if isinstance(item, dict)
+    }
+    report_by_page = {
+        int(item.get("page") or 0): item
+        for item in reviews
+        if isinstance(item, dict)
+    }
+    if len(approved_by_page) != 3 or set(approved_by_page) != set(report_by_page):
+        raise RuntimeError("approved scene probe page coverage does not match its report")
+
+    verified = []
+    for page_number in sorted(approved_by_page):
+        expected = approved_by_page[page_number]
+        review = report_by_page[page_number]
+        if review.get("passed") is not True:
+            raise RuntimeError(f"scene probe page {page_number} did not pass its visual review")
+        filename = str(expected.get("filename") or "").strip()
+        expected_sha = str(expected.get("sha256") or "").strip().lower()
+        if (
+            not filename
+            or Path(filename).name != filename
+            or len(expected_sha) != 64
+            or any(char not in "0123456789abcdef" for char in expected_sha)
+        ):
+            raise RuntimeError("human approval contains an invalid scene image digest")
+        report_sha = str(review.get("image_sha256") or "").strip().lower()
+        if report_sha != expected_sha:
+            raise RuntimeError(f"scene probe page {page_number} digest does not match the approved report")
+        image_path = (scene_art_root / filename).resolve(strict=True)
+        image_path.relative_to(scene_art_root.resolve(strict=True))
+        if not image_path.is_file():
+            raise RuntimeError(f"approved scene image for page {page_number} is missing")
+        actual_sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        if actual_sha != expected_sha:
+            raise RuntimeError(f"approved scene image for page {page_number} changed after human review")
+        verified.append({
+            "page": page_number,
+            "filename": filename,
+            "sha256": actual_sha,
+        })
+    return {"status": "PASS", "reviews": verified}
 
 
 def install_system_tools() -> None:
@@ -340,22 +546,22 @@ def _publication_env() -> dict:
 
 
 def _reference_pack_status(out: Path) -> tuple[bool, str]:
-    """Return approval state and a short reason without running more work."""
-    manifest = out / "references" / "reference_manifest.json"
-    if not manifest.exists():
+    """Re-run the human approval gate; a legacy approved flag is not sufficient."""
+    manifest_path = out / "references" / "reference_manifest.json"
+    if not manifest_path.is_file():
         return False, "reference manifest is missing"
     try:
-        payload = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return False, f"reference manifest is unreadable: {exc}"
-    if payload.get("approved"):
-        return True, "reference pack approved"
-    approval = payload.get("approval") or {}
-    checks = approval.get("checks") or {
-        name: ok for name, ok in approval.items() if isinstance(ok, bool)
-    }
-    failed = ", ".join(name for name, ok in checks.items() if not ok) or "approval checks failed"
-    return False, f"reference pack is not approved ({failed})"
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return False, "reference manifest must contain a JSON object"
+        sys.path.insert(0, str(REPO))
+        from app.services.publication_gate_service import PublicationGateService
+        result = PublicationGateService.reference_approval(payload)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return False, f"reference approval could not be revalidated: {type(exc).__name__}"
+    if result.get("passed") is True:
+        return True, "human-approved reference pack verified"
+    return False, str(result.get("reason") or "human approval verification failed")
 
 
 def _run_visual_review(out: Path) -> dict:
@@ -472,7 +678,6 @@ def _run_scene_probe(out: Path, plan, timings: dict) -> tuple[int, dict]:
             "--out", str(out / "references"),
             "--seed", "7000",
             "--max-retries", "2",
-            "--approve",
         ],
         cwd=REPO,
         env=env,
@@ -582,6 +787,57 @@ def build() -> tuple[int, dict]:
     from app.services.production_lessons_service import ProductionLessonsService
 
     timings: dict = {}
+    probe_mode = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
+    if not probe_mode and not story_only:
+        source_reference_dir = Path(
+            os.getenv("TALEFORGE_APPROVED_REFERENCE_DIR", "").strip()
+        ).resolve(strict=True)
+        reference_dir = out / "references"
+        shutil.rmtree(reference_dir, ignore_errors=True)
+        shutil.copytree(source_reference_dir, reference_dir)
+        manifest_path = reference_dir / "reference_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        root = reference_dir.resolve(strict=True)
+
+        def resolve_reference_asset(raw: object) -> str:
+            if not isinstance(raw, str) or not raw.strip():
+                raise RuntimeError("approved reference manifest contains an empty image path")
+            value = raw.strip().replace("\\\\", "/")
+            posix = PurePosixPath(value)
+            windows = PureWindowsPath(value)
+            if (
+                "\\x00" in value
+                or posix.is_absolute()
+                or windows.drive
+                or any(part in {"", ".", ".."} for part in posix.parts)
+            ):
+                raise RuntimeError("approved reference manifest contains an unsafe relative path")
+            resolved = (root / Path(*posix.parts)).resolve(strict=True)
+            resolved.relative_to(root)
+            if not resolved.is_file():
+                raise RuntimeError("approved reference asset is not a file")
+            return str(resolved)
+
+        sheet = manifest.get("sheet") or {}
+        if sheet.get("path"):
+            sheet["path"] = resolve_reference_asset(sheet["path"])
+        for character in manifest.get("characters") or []:
+            for view in ("close", "medium", "full"):
+                for entry in (character.get("images") or {}).get(view) or []:
+                    if not isinstance(entry, dict):
+                        raise RuntimeError("approved reference manifest contains a malformed image entry")
+                    entry["path"] = resolve_reference_asset(entry.get("path"))
+
+        from app.services.publication_gate_service import PublicationGateService
+        fingerprint = os.getenv("TALEFORGE_REFERENCE_FINGERPRINT", "").strip().lower()
+        current_fingerprint = PublicationGateService.reference_pack_fingerprint(manifest)
+        if current_fingerprint != fingerprint:
+            raise RuntimeError("reference assets changed after manual approval")
+        gate = PublicationGateService.reference_approval(manifest)
+        if gate.get("passed") is not True:
+            raise RuntimeError(f"approved reference pack failed revalidation: {gate.get('reason')}")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.environ["TALEFORGE_APPROVED_REFERENCE_DIR"] = str(reference_dir)
     plan = plan_gpus(dual=os.getenv("TALEFORGE_DUAL_GPU", "").strip().lower() in ("1", "true", "yes"))
     _write_json(WORK / "gpu_plan.json", plan.to_dict())
     server, tree = _start_ollama(gpu_visible=plan.writer_visible or "0")
@@ -639,10 +895,23 @@ def build() -> tuple[int, dict]:
 
     env = _publication_env()
     env["CUDA_VISIBLE_DEVICES"] = plan.art_visible or "0"
+    approved_reference_dir = os.getenv("TALEFORGE_APPROVED_REFERENCE_DIR", "").strip()
+    if not approved_reference_dir or not Path(approved_reference_dir).is_dir():
+        _write_failure_report(
+            out, "reference_approval",
+            "the exact human-approved private reference pack was not mounted",
+            timings,
+        )
+        return 1, {
+            "status": "FAIL",
+            "publication_ready": False,
+            "error": "human-approved reference pack is missing",
+            "timings": timings,
+        }
     command = [
         sys.executable, "scripts/produce_full_book.py",
         "--manuscript", str(manuscript),
-        "--generate-references", "--approve-references",
+        "--references-dir", approved_reference_dir,
         "--engine", "sdxl",
         "--max-spreads", "13",
         "--skip-editions",
@@ -799,6 +1068,34 @@ def archive_output() -> Path:
     return Path(archive)
 
 
+def _classify_run_result(run_type: str, exit_code: int, report: dict) -> tuple[str, str, bool]:
+    """Separate execution completion from commercial publication readiness."""
+    publication_ready = False
+    if run_type == "publication":
+        if (
+            exit_code == 0
+            and report.get("status") == "PASS"
+            and report.get("publication_ready") is True
+        ):
+            return "complete", "", True
+        return "failed", str(report.get("error") or "publication release gate did not pass"), False
+    if run_type == "story_only":
+        if exit_code == 0 and report.get("status") == "story_only_complete":
+            return "complete", "", publication_ready
+        return "failed", str(report.get("error") or "story-only run failed"), publication_ready
+    if run_type in {"demo", "scene_probe"}:
+        if (
+            exit_code == 0
+            and report.get("status") == "PASS"
+            and report.get("publication_ready") is False
+        ):
+            return "complete", "", publication_ready
+        return "failed", str(report.get("error") or f"{run_type} run failed"), publication_ready
+    if exit_code == 0 and report.get("status") == "PASS":
+        return "complete", "", publication_ready
+    return "failed", str(report.get("error") or f"{run_type} job failed"), publication_ready
+
+
 def main() -> int:
     started = JOB_STARTED
     status = "failed"
@@ -806,39 +1103,38 @@ def main() -> int:
     archive = None
     publication_ready = False
     report: dict = {}
+    run_type = "publication"
     try:
         load_job_config()
         load_attached_secrets()
         unpack_code()
         story_only = os.getenv("TALEFORGE_STORY_ONLY", "").strip().lower() in ("1", "true", "yes")
+        demo = os.getenv("TALEFORGE_KAGGLE_DEMO", "").strip().lower() in ("1", "true", "yes")
+        scene_probe = os.getenv("TALEFORGE_SCENE_PROBE", "").strip().lower() in ("1", "true", "yes")
+        run_type = "story_only" if story_only else "demo" if demo else "scene_probe" if scene_probe else "publication"
         if not story_only:
             install_system_tools()
         run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-lite.txt"], cwd=REPO)
+        if run_type == "publication":
+            approved_reference_dir = discover_approved_reference_pack()
+            os.environ["TALEFORGE_APPROVED_REFERENCE_DIR"] = str(approved_reference_dir)
         if not story_only:
             install_ml_dependencies()
         code, report = build()
-        publication_ready = bool(report.get("publication_ready"))
-        publish_references()
+        status, error, publication_ready = _classify_run_result(run_type, code, report)
+        # Machine-generated reference packs are probe material only. They do
+        # not become approved simply because automated image metrics passed.
+        if run_type == "publication" and status == "complete":
+            publish_outputs(report)
         publish_writer_feedback()
-        publish_outputs(report)
         archive = archive_output()
-        status = "complete" if code in (0, 1) and report else "failed"
-        if report.get("status") == "story_only_complete":
-            status = "complete"
-            error = ""
-        elif report.get("status") == "blocked":
-            status = "blocked"
-            error = str(report.get("error") or "reference pack is not approved")
-        elif status != "complete":
-            error = f"produce_full_book.py exited with {code} and no release report"
-        elif not publication_ready and report.get("status") != "story_only_complete":
-            error = str(report.get("error") or "production completed, but the publication gate did not pass")
     except Exception as exc:  # noqa: BLE001 - Kaggle needs a readable failure report
         error = f"{type(exc).__name__}: {exc}"
         log(error)
     finally:
         payload = {
             "status": status,
+            "run_type": run_type,
             "publication_ready": publication_ready,
             "quality_gate": report.get("quality_gate"),
             "story_only": report if report.get("status") == "story_only_complete" else None,

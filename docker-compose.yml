@@ -7,7 +7,10 @@ services:
     ports:
       - "5000:5000"
     env_file:
-      - .env
+      # Optional so a fresh clone can be validated and started with inline
+      # variables; copy .env.example to .env for the full local set.
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
@@ -33,7 +36,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-taleforge}
       POSTGRES_USER: ${POSTGRES_USER:-taleforge}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taleforge123}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
     ports:
       - "5432:5432"
     volumes:
@@ -60,7 +63,7 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-taleforge}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-taleforge123}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY must be set (see .env.example)}
     ports:
       - "9000:9000"
       - "9001:9001"

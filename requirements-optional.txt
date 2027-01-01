@@ -19,7 +19,9 @@ language_tool_python>=2.9
 # --- Optional research / vector search ---
 kaggle==2.2.5
 sentence-transformers==3.2.1
-faiss-cpu==1.8.0
+# 1.8.0 stopped at cp312; 1.9.0.post1 is the first release with a cp313 wheel,
+# so the full image installs on the same interpreter CI and Kaggle use.
+faiss-cpu==1.9.0.post1
 
 # --- Deployment integrations ---
 psycopg2-binary==2.9.9

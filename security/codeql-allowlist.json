@@ -1,0 +1,115 @@
+{
+  "note": "Findings that are real alerts but safe by construction. Each entry carries a reason, an owner and an expiry; scripts/codeql_gate.py fails once an entry expires or stops matching, so this file cannot hide a new defect.",
+  "entries": [
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 188,
+      "identity": "py/path-injection|app/services/storage_paths.py|660e418af741f1b8:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 246,
+      "identity": "py/path-injection|app/services/storage_paths.py|b415be9caaca3057:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 268,
+      "identity": "py/path-injection|app/services/storage_paths.py|9cdaf09fe66be1fe:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 274,
+      "identity": "py/path-injection|app/services/storage_paths.py|50cb6638058e6151:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 344,
+      "identity": "py/path-injection|app/services/storage_paths.py|262a47e4b0d47219:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 349,
+      "identity": "py/path-injection|app/services/storage_paths.py|f8f7b7932bec71c0:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/path-injection",
+      "file": "app/services/storage_paths.py",
+      "line": 410,
+      "identity": "py/path-injection|app/services/storage_paths.py|e9c50f65afc53906:1",
+      "severity": "high",
+      "reason": "The sink lives in app/services/storage_paths.py, which re-derives every path component from a directory listing (iterdir) after realpath containment checks, so the request string never reaches open(); tests/test_storage_paths.py and tests/test_api_path_safety.py cover traversal, symlinks and directory swaps.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "file": "scripts/print_prep.py",
+      "line": 46,
+      "identity": "py/clear-text-logging-sensitive-data|scripts/print_prep.py|ca0566ec9bc33c86:1",
+      "severity": "high",
+      "reason": "The CLI prints the output path it just wrote, or records the slug of the dataset that holds secrets (never its contents). The taint CodeQL reports starts inside the containment helper, which cannot carry a credential.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "file": "scripts/produce_book.py",
+      "line": 210,
+      "identity": "py/clear-text-logging-sensitive-data|scripts/produce_book.py|a08d1bf228714315:1",
+      "severity": "high",
+      "reason": "The CLI prints the output path it just wrote, or records the slug of the dataset that holds secrets (never its contents). The taint CodeQL reports starts inside the containment helper, which cannot carry a credential.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "file": "scripts/produce_demo.py",
+      "line": 68,
+      "identity": "py/clear-text-logging-sensitive-data|scripts/produce_demo.py|ba40aa955e648dd5:1",
+      "severity": "high",
+      "reason": "The CLI prints the output path it just wrote, or records the slug of the dataset that holds secrets (never its contents). The taint CodeQL reports starts inside the containment helper, which cannot carry a credential.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    },
+    {
+      "rule": "py/clear-text-storage-sensitive-data",
+      "file": "scripts/produce_library.py",
+      "line": 463,
+      "identity": "py/clear-text-storage-sensitive-data|scripts/produce_library.py|a274f97c7ab9c8d9:1",
+      "severity": "high",
+      "reason": "library_index.json records paths and edition metadata only; no credential is read or written on that path.",
+      "owner": "taleforge maintainers",
+      "expires": "2027-06-30"
+    }
+  ]
+}

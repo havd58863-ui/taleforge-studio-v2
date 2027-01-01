@@ -23,6 +23,12 @@ from PIL import Image, ImageOps
 from app.services.image_fit_service import ImageFitService
 from app.services.page_layout_service import PageLayoutSpec
 from app.services.quality_service import QualityService
+from app.services.storage_paths import (
+    AllowedRoots,
+    authorize_existing,
+    normalize_allowed_roots,
+    reserve_output,
+)
 
 MM_PER_INCH = 25.4
 
@@ -43,14 +49,63 @@ class PrintImageService:
         allow_upscale: bool = True,
         cmyk: bool = False,
         icc_profile: Optional[str] = None,
+        *,
+        allowed_roots: AllowedRoots,
     ) -> Dict[str, Any]:
-        source = Path(source_image)
-        if not source.exists():
-            raise FileNotFoundError(source)
+        """Upscale, fit and gate one page.
 
+        ``allowed_roots`` is mandatory and names every storage directory this
+        call may touch. The source and the destination are authorized
+        separately against that set, because artwork usually lives in the
+        private reference tree while the prepared page lands in the output
+        tree — one shared root would reject that legitimate pairing.
+        """
+        roots = normalize_allowed_roots(allowed_roots)
+        source = authorize_existing(source_image, roots)
+        reservation = reserve_output(
+            output_path or str(source.with_name(f"{source.stem}.print.png")),
+            roots,
+            create_parents=True,
+        )
+
+        try:
+            return self._render_page(
+                source=source,
+                reservation=reservation,
+                layout=layout,
+                mode=mode,
+                target_dpi=target_dpi,
+                cmyk=cmyk,
+                icc_profile=icc_profile,
+                allow_upscale=allow_upscale,
+            )
+        except BaseException:
+            reservation.close()
+            try:
+                reservation.path.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+
+    def _render_page(
+        self,
+        *,
+        source,
+        reservation,
+        layout,
+        mode,
+        target_dpi,
+        cmyk,
+        icc_profile,
+        allow_upscale,
+    ):
+        target = reservation.path
         target_w, target_h = layout.page_px
-        with Image.open(source) as probe:
-            source_w, source_h = probe.size
+        try:
+            with Image.open(source) as probe:
+                source_w, source_h = probe.size
+        except OSError as exc:
+            raise FileNotFoundError(source) from exc
 
         shortest_ratio = min(source_w / target_w, source_h / target_h)
         upscale_used = None
@@ -63,7 +118,7 @@ class PrintImageService:
                 )
             working, upscale_used = self.upscale(source, target_w, target_h)
 
-        output = Path(output_path or source.with_name(f"{source.stem}.print.png"))
+        output = target
         edges = getattr(layout, "bleed_edges_mm", {})
         fitted = ImageFitService.fit_to_page(
             str(working),
@@ -86,11 +141,26 @@ class PrintImageService:
             converted = ImageFitService.convert_to_cmyk(fitted, str(output.with_name(output.stem + ".cmyk.jpg")), icc_profile, target_dpi)
             final_path = converted["path"]
 
-        gate = QualityService.evaluate_image(final_path, page_mm=(layout.page_width_mm, layout.page_height_mm), target_dpi=target_dpi)
+        # The gated file is the one this service just wrote, so the gate measures the
+        # bytes already in hand: no path derived from the request is handed to the
+        # quality service, which keeps every filesystem decision inside this call.
+        with Image.open(final_path) as written:
+            handle = written.fp
+            if handle is None:  # PIL keeps the stream for file-backed images
+                raise ValueError(f"{final_path} has no readable stream")
+            handle.seek(0)
+            page_bytes = handle.read()
+        gate = QualityService.evaluate_image(
+            Path(final_path).name,
+            page_mm=(layout.page_width_mm, layout.page_height_mm),
+            target_dpi=target_dpi,
+            image_bytes=page_bytes,
+        )
 
         with Image.open(final_path) as final_image:
             final_size = final_image.size
 
+        reservation.keep()
         return {
             "source": str(source),
             "output": final_path,

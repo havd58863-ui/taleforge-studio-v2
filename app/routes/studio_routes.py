@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
+from urllib.parse import urljoin, urlsplit
 from typing import Any, Dict
 
 from flask import (
@@ -11,6 +13,7 @@ from flask import (
     current_app,
     flash,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -22,11 +25,30 @@ from werkzeug.exceptions import HTTPException
 
 from app.services import language_policy
 from app.services.job_service import JobManager
+from app.services.login_throttle import LoginThrottle, ThrottleUnavailable, build_login_throttle
 from app.services.studio_service import StudioError, StudioService
 
 studio_bp = Blueprint("studio", __name__)
 
 PUBLIC_ENDPOINTS = {"studio.login", "studio.logout", "static", "api.health"}
+
+def _login_throttle() -> LoginThrottle:
+    """One throttle per app; it shares its counter through Redis when available."""
+    throttle = current_app.extensions.get("taleforge_login_throttle")
+    if throttle is None:
+        from app.extensions import get_redis
+
+        throttle = build_login_throttle(
+            get_redis(),
+            max_attempts=int(os.getenv("STUDIO_LOGIN_MAX_ATTEMPTS", "5")),
+            window_seconds=float(os.getenv("STUDIO_LOGIN_WINDOW_SECONDS", "300")),
+            logger=current_app.logger,
+            require_shared=str(os.getenv("TALEFORGE_REQUIRE_REDIS", "")).strip().lower()
+            in {"1", "true", "yes", "on"},
+            prefix=os.getenv("STUDIO_LOGIN_THROTTLE_PREFIX", "taleforge:login:"),
+        )
+        current_app.extensions["taleforge_login_throttle"] = throttle
+    return throttle
 
 
 def _service() -> StudioService:
@@ -70,29 +92,71 @@ def require_pin():
     return redirect(url_for("studio.login", next=request.path))
 
 
+def _same_site_target(value: str) -> str:
+    """Return a normalized same-site path, or "" for anything that leaves the site."""
+    if not value or not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return ""
+    target = urljoin("/", parts.path)
+    return f"{target}?{parts.query}" if parts.query else target
+
+
 @studio_bp.route("/studio/login", methods=["GET", "POST"])
 def login():
     pin = str(current_app.config.get("TALEFORGE_ACCESS_PIN", "") or "").strip()
-    next_url = request.values.get("next", "")
-    if not next_url.startswith("/") or next_url.startswith("//"):
-        next_url = url_for("studio.dashboard")
+    next_url = _same_site_target(request.values.get("next", "")) or url_for("studio.dashboard")
     if not pin:
         return redirect(next_url)
+    client_key = request.remote_addr or "unknown"
     if request.method == "POST":
+        try:
+            allowed, waiting = _login_throttle().attempt(client_key)
+        except ThrottleUnavailable:
+            current_app.logger.error("Studio PIN throttle is unavailable; refusing the attempt")
+            response = make_response(
+                render_template(
+                    "studio_login.html",
+                    next_url=next_url,
+                    pin_enabled=True,
+                    retry_after=30,
+                ),
+                503,
+            )
+            response.headers["Retry-After"] = "30"
+            return response
+        if not allowed:
+            current_app.logger.warning("Studio PIN throttled from %s", client_key)
+            response = make_response(
+                render_template(
+                    "studio_login.html",
+                    next_url=next_url,
+                    pin_enabled=True,
+                    retry_after=int(waiting) + 1,
+                ),
+                429,
+            )
+            response.headers["Retry-After"] = str(int(waiting) + 1)
+            return response
         supplied = str(request.form.get("pin", "")).strip()
         if hmac.compare_digest(supplied, pin):
+            # Clear the pre-authentication session so a planted session id
+            # cannot survive into the authenticated state.
+            session.clear()
             session["studio_authenticated"] = True
             session.permanent = True
-            current_app.logger.info("Studio PIN accepted from %s", request.remote_addr)
+            _login_throttle().reset(client_key)
+            current_app.logger.info("Studio PIN accepted from %s", client_key)
             return redirect(next_url)
-        current_app.logger.warning("Studio PIN rejected from %s", request.remote_addr)
+        current_app.logger.warning("Studio PIN rejected from %s", client_key)
         flash("رمز PIN غير صحيح / Invalid PIN", "error")
     return render_template("studio_login.html", next_url=next_url, pin_enabled=bool(pin))
 
 
 @studio_bp.route("/studio/logout", methods=["GET", "POST"])
 def logout():
-    session.pop("studio_authenticated", None)
+    session.clear()
     return redirect(url_for("studio.login"))
 
 

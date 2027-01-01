@@ -7,6 +7,7 @@ compact JSON verdict so a failed page can be regenerated or inpainted.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -38,10 +39,6 @@ class VisualReviewService:
     def __init__(self, llm: Optional[LLMClient] = None, max_visual_tokens: int = 1120) -> None:
         self.llm = llm
         self.max_visual_tokens = max(1, int(max_visual_tokens))
-
-    @staticmethod
-    def _image_b64(path: str | Path) -> str:
-        return base64.b64encode(Path(path).read_bytes()).decode("ascii")
 
     @staticmethod
     def _as_bool(value: Any) -> Any:
@@ -88,10 +85,13 @@ class VisualReviewService:
             "a wide/medium page that becomes a portrait is a critical failure. "
             "Use at most 1120 output tokens."
         )
+        resolved_image = Path(image_path).resolve()
+        image_bytes = resolved_image.read_bytes()
+        image_b64 = base64.b64encode(image_bytes).decode("ascii")
         result = self.llm.complete_vision(
             system,
             user,
-            self._image_b64(image_path),
+            image_b64,
             max_tokens=self.max_visual_tokens,
         )
         payload = extract_json(result.text)
@@ -105,7 +105,8 @@ class VisualReviewService:
             if key in payload:
                 payload[key] = self._as_bool(payload[key])
         payload["page"] = int(page.get("page", 0) or 0)
-        payload["image"] = str(image_path)
+        payload["image"] = str(resolved_image)
+        payload["image_sha256"] = hashlib.sha256(image_bytes).hexdigest()
         payload["model"] = result.model
         payload["latency_ms"] = result.latency_ms
         payload["token_budget"] = self.max_visual_tokens
@@ -254,12 +255,21 @@ class VisualReviewService:
                     }
                 )
         failures = [review for review in reviews if review.get("passed") is False]
+        expected_story_pages = sum(1 for page in pages if page.get("scene"))
+        reviewed_pages = len([
+            review for review in reviews if review.get("passed") is True
+        ])
+        complete_review = bool(expected_story_pages) and (
+            len(reviews) == expected_story_pages
+            and reviewed_pages == expected_story_pages
+        )
         payload = {
             "schema": "taleforge.visual_review.v1",
             "pages": reviews,
-            "passed": not failures and all(review.get("passed") is not None for review in reviews),
+            "passed": complete_review and not failures,
             "failures": failures,
-            "reviewed": len([review for review in reviews if review.get("passed") is not None]),
+            "expected_story_pages": expected_story_pages,
+            "reviewed": reviewed_pages,
             "token_budget": self.max_visual_tokens,
         }
         if out_path:

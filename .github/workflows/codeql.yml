@@ -35,3 +35,48 @@ jobs:
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
+        with:
+          output: sarif-results
+
+      - name: Keep the Python SARIF for the gate
+        if: matrix.language == 'python'
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif-python
+          path: sarif-results
+          retention-days: 7
+
+  gate:
+    name: Fail on new high findings
+    needs: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Download the Python SARIF
+        uses: actions/download-artifact@v4
+        with:
+          name: codeql-sarif-python
+          path: sarif
+
+      - name: Compare with the committed baseline
+        run: |
+          python - <<'PY'
+          import glob
+          files = glob.glob("sarif/**/*.sarif", recursive=True)
+          assert files, "no SARIF file in the artifact"
+          print(files[0])
+          open("/tmp/candidate.txt", "w").write(files[0])
+          PY
+          python scripts/codeql_gate.py \
+            --baseline security/codeql-baseline.json \
+            --candidate "$(cat /tmp/candidate.txt)" \
+            --allowlist security/codeql-allowlist.json \
+            --strict-allowlist

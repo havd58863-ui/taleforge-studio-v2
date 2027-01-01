@@ -9,6 +9,7 @@ from PIL import Image
 
 from app import create_app
 from app.config import ProductionConfig, TestingConfig
+from app.services.studio_service import StudioService, StudioError
 
 
 @pytest.fixture()
@@ -151,19 +152,20 @@ def test_pin_gate_protects_dashboard_and_api(app):
 
 
 def test_production_pin_cookie_works_on_tailnet_http(tmp_path):
-    application = create_app(ProductionConfig)
-    application.config.update(
-        TESTING=True,
-        SECRET_KEY="tailnet-login-test-secret",
-        STUDIO_DIR=str(tmp_path / "studio"),
-        STUDIO_JOB_DIR=str(tmp_path / "jobs"),
-        TALEFORGE_ACCESS_PIN="2468",
-    )
+    class TailnetProductionConfig(ProductionConfig):
+        SECRET_KEY = "tailnet-login-test-secret-key-with-at-least-32-characters"
+        TALEFORGE_ACCESS_PIN = "24681357"
+        SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+        STUDIO_DIR = str(tmp_path / "studio")
+        STUDIO_JOB_DIR = str(tmp_path / "jobs")
+
+    application = create_app(TailnetProductionConfig)
+    application.config.update(TESTING=True)
     client = application.test_client()
     base = "http://100.73.9.35:5000"
     login = client.post(
         "/studio/login",
-        data={"pin": " 2468 ", "next": "/dashboard"},
+        data={"pin": " 24681357 ", "next": "/dashboard"},
         base_url=base,
     )
     assert login.status_code == 302
@@ -197,6 +199,22 @@ def test_background_job_is_sequential_and_persisted(client, app):
     assert Path(app.config["STUDIO_JOB_DIR"], f"{job['id']}.json").exists()
     listing = client.get(f"/api/studio/projects/{project_id}/jobs").get_json()["items"]
     assert any(item["id"] == job["id"] for item in listing)
+
+
+def test_studio_project_directory_rejects_symlink_escape(tmp_path):
+    root = tmp_path / "studio"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = root / "escape"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (NotImplementedError, OSError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    service = StudioService(root=str(root))
+    with pytest.raises(StudioError, match="project escapes"):
+        service._project_dir("escape")
 
 
 def test_downloads_are_scoped_to_project(client):
