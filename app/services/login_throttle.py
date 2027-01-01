@@ -322,12 +322,18 @@ def build_login_throttle(
     window_seconds: float = 300.0,
     logger=None,
     require_shared: bool = False,
+    prefix: str = "taleforge:login:",
 ):
     """Shared limit when Redis answers, per-worker limit when it does not.
 
     ``require_shared`` turns a Redis outage into ``ThrottleUnavailable`` instead
     of a silent per-worker limit, for deployments where one shared window is a
     hard requirement.
+
+    ``prefix`` namespaces the shared window. One deployment keeps the default so
+    every worker counts into the same window; a second app or a test session
+    that shares the Redis instance must pass its own prefix, otherwise one
+    caller's attempts block the other.
     """
     memory = MemoryStore()
     store: FailureStore = memory
@@ -336,5 +342,7 @@ def build_login_throttle(
             if logger is not None:
                 logger.warning("Login throttle degraded to process memory: %s", error)
 
-        store = ResilientStore(RedisStore(redis_client), memory, on_error=warn, required=require_shared)
+        store = ResilientStore(
+            RedisStore(redis_client, prefix=prefix), memory, on_error=warn, required=require_shared
+        )
     return LoginThrottle(max_attempts=max_attempts, window_seconds=window_seconds, store=store)

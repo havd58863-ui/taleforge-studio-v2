@@ -403,3 +403,31 @@ def test_login_answers_503_when_a_required_shared_store_is_down(app, client):
 
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "30"
+
+
+def test_a_second_app_with_its_own_prefix_does_not_inherit_the_window(redis_server):
+    """One saturated window must not block a differently-namespaced app."""
+    blocked = build_login_throttle(
+        redis_server, max_attempts=1, window_seconds=60, prefix="taleforge:suite-a:"
+    )
+    other = build_login_throttle(
+        redis_server, max_attempts=1, window_seconds=60, prefix="taleforge:suite-b:"
+    )
+
+    blocked.record_failure("127.0.0.1")
+
+    assert blocked.attempt("127.0.0.1")[0] is False
+    assert other.attempt("127.0.0.1")[0] is True
+
+
+def test_the_route_builds_its_throttle_from_the_configured_prefix(app, redis_server, monkeypatch):
+    import app.extensions as extensions
+    from app.routes.studio_routes import _login_throttle
+
+    monkeypatch.setattr(extensions, "_redis_client", redis_server)
+    monkeypatch.setenv("STUDIO_LOGIN_THROTTLE_PREFIX", "taleforge:route-test:")
+
+    with app.app_context():
+        throttle = _login_throttle()
+
+    assert throttle.store.primary.prefix == "taleforge:route-test:"

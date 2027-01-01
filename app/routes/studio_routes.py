@@ -45,6 +45,7 @@ def _login_throttle() -> LoginThrottle:
             logger=current_app.logger,
             require_shared=str(os.getenv("TALEFORGE_REQUIRE_REDIS", "")).strip().lower()
             in {"1", "true", "yes", "on"},
+            prefix=os.getenv("STUDIO_LOGIN_THROTTLE_PREFIX", "taleforge:login:"),
         )
         current_app.extensions["taleforge_login_throttle"] = throttle
     return throttle
