@@ -91,3 +91,16 @@ or `os.open(O_CREAT|O_EXCL)` reserving the name and then listing it.
 `build_login_throttle(get_redis(), ...)` per app in `studio_routes`.
 `tests/test_login_hardening.py` starts a real `redis-server` on a free port and
 skips when the binary is absent; CI installs `redis-server` so they run there.
+- Login throttle: one Redis namespace per process, so any test that saturates the
+  window blocks later tests. `build_login_throttle(prefix=...)` +
+  `STUDIO_LOGIN_THROTTLE_PREFIX`, and an autouse `tests/conftest.py` fixture give
+  each test its own window. Reproduce CI locally by running a real
+  `redis-server` on 6379 (the image has `/usr/bin/redis-server`).
+- `requirements-dev.lock.txt` must resolve on **3.11** and 3.13. `pip download
+  --python-version` ignores markers, so verify with a real 3.11 venv
+  (`uv python install 3.11`) and `pip install --dry-run --require-hashes`. Pins
+  that broke it: networkx 3.7, rpds-py 2026.12.2 (no cp311 wheels), plus
+  pendulum/tzdata which only prefect-on-3.11 needs. Last hash line of a block
+  carries no trailing backslash.
+- `actionlint 1.7.7` → exit 0 on all workflows. Semgrep is advisory only (not in
+  `verify_local.py`/CI); verdicts live in `docs/SECURITY_SEMGREP_TRIAGE.md`.
