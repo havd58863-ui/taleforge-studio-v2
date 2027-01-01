@@ -4,7 +4,7 @@
     {
       "package": "pillow",
       "id": "CVE-2026-137940",
-      "reason": "No fixed release exists: PyPI's latest pillow is 13.0.0, which is what the lock pins. Exposure is image decoding, reached only behind the studio PIN and the 64 MB upload cap; every upload is decoded to a validated RGB buffer before use. Re-check on every pip-audit run and upgrade the moment a fix ships.",
+      "reason": "No patched release exists (PyPI's latest pillow is 13.0.0, which is what the lock pins). GHSA-rr9w-vmjp-9cg9 affects PIL.ImageMath integer division and modulo on mode-I images; the pipeline only decodes, resizes, composites and exports, and the ImageMath scan in tests/test_phase6_release_readiness.py keeps it that way. See docs/SECURITY_DEPENDENCY_EXCEPTIONS.md. Remove this entry as soon as a fix ships.",
       "owner": "taleforge maintainers",
       "expires": "2027-03-31"
     }

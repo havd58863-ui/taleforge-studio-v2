@@ -14,7 +14,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,15 +76,23 @@ def audit_fonts() -> Dict[str, object]:
     return {"status": "PASS" if not errors else "FAIL", "fonts": records, "errors": errors}
 
 
+def tool_command(name: str, *args: str, module: Optional[str] = None) -> List[str]:
+    """Prefer the console script, but work from any venv that has the module."""
+    found = shutil.which(name)
+    if found:
+        return [found, *args]
+    return [sys.executable, "-m", module or name, *args]
+
+
 def run_bandit_audit(results: List[Dict[str, object]]) -> bool:
     """Store the full Bandit report and block Medium/High severity findings."""
     report_dir = ROOT / "output" / "verification"
     report_dir.mkdir(parents=True, exist_ok=True)
     report_path = report_dir / "bandit_full.json"
-    command = [
+    command = tool_command(
         "bandit", "-q", "-r", "app", "scripts",
         "-f", "json", "-o", str(report_path), "--exit-zero",
-    ]
+    )
     print(f"\\n[VERIFY] bandit full report: {' '.join(command)}", flush=True)
     completed = subprocess.run(command, cwd=ROOT, check=False, text=True)
     if completed.returncode != 0 or not report_path.is_file():
@@ -106,7 +114,7 @@ def run_bandit_audit(results: List[Dict[str, object]]) -> bool:
     })
     return run_check(
         "bandit medium/high security gate",
-        ["bandit", "-q", "-r", "app", "scripts", "-ll"],
+        tool_command("bandit", "-q", "-r", "app", "scripts", "-ll"),
         results,
     )
 
@@ -163,12 +171,12 @@ def main() -> int:
             "pip dependency consistency",
             [sys.executable, "-m", "pip", "check"], results,
         )
-        if shutil.which("bandit"):
+        if shutil.which("bandit") or find_spec("bandit") is not None:
             all_passed &= run_bandit_audit(results)
         else:
             results.append({"name": "bandit", "status": "MISSING"})
             all_passed = False
-        if shutil.which("pip-audit"):
+        if shutil.which("pip-audit") or find_spec("pip_audit") is not None:
             results.append({
                 "name": "pip-audit scoped Pillow exception",
                 "status": "ACCEPTED_RISK",
@@ -178,9 +186,15 @@ def main() -> int:
                     "docs/SECURITY_DEPENDENCY_EXCEPTIONS.md."
                 ),
             })
+            # Audit the project's own lock, not the ambient venv: a scanner or
+            # editor tool installed beside the project must not decide this gate.
             all_passed &= run_check(
                 "pip-audit",
-                ["pip-audit", "--ignore-vuln", "CVE-2026-137940"], results,
+                tool_command(
+                    "pip-audit", "-r", "requirements.lock.txt",
+                    "--ignore-vuln", "CVE-2026-137940", module="pip_audit",
+                ),
+                results,
             )
         else:
             results.append({"name": "pip-audit", "status": "MISSING"})
